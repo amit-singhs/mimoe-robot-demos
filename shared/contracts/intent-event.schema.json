@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Intent event",
+  "description": "What any perception source (camera, mic, phone, Pi) sends to the hri-intent mim. The source never decides; it only reports what it saw or heard.",
+  "type": "object",
+  "required": ["id", "modality", "label", "confidence", "ts"],
+  "properties": {
+    "id":            { "type": "string", "description": "Unique per event, used for the fallback watchdog" },
+    "modality":      { "enum": ["gesture", "voice"] },
+    "label":         { "type": "string", "description": "Gesture name (e.g. 'pinch') or 'utterance'" },
+    "text":          { "type": "string", "description": "Transcript, for voice events" },
+    "confidence":    { "type": "number", "minimum": 0, "maximum": 1 },
+    "keyword_match": { "type": "boolean", "description": "True when a rule alone would act (a pinch, or the word 'grip'); allows the no-LLM fallback" },
+    "source_device": { "type": "string", "description": "Free-form id of the capture device" },
+    "ts":            { "type": "number", "description": "Epoch milliseconds" }
+  }
+}

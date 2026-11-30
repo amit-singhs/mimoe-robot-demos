@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────────────────────
+# deploy-mim.sh — build (optional), upload and start one mim on the local mimOE.
+#
+#   ./scripts/deploy-mim.sh scenario-1-hri/mim            deploy existing build
+#   ./scripts/deploy-mim.sh scenario-1-hri/mim --build    npm install + build + package first
+#   ./scripts/deploy-mim.sh robot-arm-mock --build --redeploy   replace a running copy
+#
+# Reads <mim>/config/mim.json for the mim's name and env, and the repo's .env
+# for secrets. Secret values are passed straight to mimOE and NEVER printed —
+# the script shows only which keys are set.
+# ─────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+MIM_DIR="${1:?usage: deploy-mim.sh <mim-dir> [--build] [--redeploy]}"
+shift
+if [ -d "$REPO/$MIM_DIR" ]; then MIM_DIR="$(cd "$REPO/$MIM_DIR" && pwd)"; else MIM_DIR="$(cd "$MIM_DIR" && pwd)"; fi
+
+DO_BUILD=false; DO_REDEPLOY=false
+for a in "$@"; do
+  case "$a" in
+    --build) DO_BUILD=true ;;
+    --redeploy) DO_REDEPLOY=true ;;
+    *) echo "unknown option: $a"; exit 1 ;;
+  esac
+done
+
+if [ ! -f "$REPO/.env" ]; then
+  echo "ERROR: $REPO/.env not found. Copy .env.example to .env and fill it in."
+  exit 1
+fi
+set -a; source "$REPO/.env"; set +a
+
+PORT="${MIMOE_PORT:-8083}"
+MIMOE="http://localhost:$PORT"
+NAME=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['name'])" "$MIM_DIR/config/mim.json")
+IMAGE=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['image'])" "$MIM_DIR/config/mim.json")
+CLIENT_ID="api"
+
+echo "=== $NAME → mimOE at $MIMOE ==="
+if [ -z "${MCM_API_KEY:-}" ]; then echo "ERROR: MCM_API_KEY is empty in .env"; exit 1; fi
+if ! curl -sf "$MIMOE/mcm/v1/mims" -H "Authorization: Bearer $MCM_API_KEY" > /dev/null; then
+  echo "ERROR: mimOE not reachable at $MIMOE (is mimOE Studio running? is MCM_API_KEY right?)"
+  exit 1
+fi
+
+if $DO_BUILD; then
+  echo "[build] npm install + build + package"
+  (cd "$MIM_DIR" && npm install --no-audit --no-fund --silent && npm run --silent build && npm run --silent package) | tail -3
+fi
+
+TAR=$(ls -t "$MIM_DIR"/deploy/*.tar 2>/dev/null | head -1 || true)
+if [ -z "$TAR" ]; then echo "ERROR: no deploy/*.tar in $MIM_DIR — run with --build"; exit 1; fi
+
+if $DO_REDEPLOY; then
+  echo "[redeploy] removing existing $NAME"
+  curl -s -X DELETE "$MIMOE/mcm/v1/mims/${CLIENT_ID}-${NAME}" -H "Authorization: Bearer $MCM_API_KEY" > /dev/null || true
+  sleep 1
+  curl -s -X DELETE "$MIMOE/mcm/v1/images/${IMAGE}" -H "Authorization: Bearer $MCM_API_KEY" > /dev/null || true
+fi
+
+echo "[1/3] uploading $(basename "$TAR")"
+curl -sf -X POST "$MIMOE/mcm/v1/images" -H "Authorization: Bearer $MCM_API_KEY" -F "image=@$TAR" > /dev/null \
+  || { echo "ERROR: image upload failed (already uploaded? use --redeploy)"; exit 1; }
+
+echo "[2/3] starting mim (env from config/mim.json + .env)"
+BODY_FILE="$(mktemp)"; trap 'rm -f "$BODY_FILE"' EXIT
+python3 - "$MIM_DIR/config/mim.json" "$CLIENT_ID" "$BODY_FILE" <<'PY'
+import json, os, sys
+cfg = json.load(open(sys.argv[1]))
+env = dict(cfg.get("env", {}))
+for target, source in cfg.get("env_from_dotenv", {}).items():
+    value = os.environ.get(source, "")
+    if value:
+        env[target] = value
+    print(f"      {target:<18} ← .env {source:<18} {'set' if value else '(empty, skipped)'}")
+body = {"name": cfg["name"], "clientId": sys.argv[2], "image": cfg["image"], "env": env}
+with open(sys.argv[3], "w") as f:
+    json.dump(body, f)
+PY
+curl -sf -X POST "$MIMOE/mcm/v1/mims" -H "Authorization: Bearer $MCM_API_KEY" \
+  -H 'Content-Type: application/json' --data @"$BODY_FILE" > /dev/null \
+  || { echo "ERROR: mim start failed (already running? use --redeploy)"; exit 1; }
+
+echo "[3/3] waiting for $NAME"
+for _ in $(seq 1 30); do
+  if curl -sf "$MIMOE/api/$NAME/v1/healthcheck" > /dev/null 2>&1; then
+    echo "OK: $NAME is running at $MIMOE/api/$NAME/v1"
+    exit 0
+  fi
+  sleep 1
+done
+echo "WARNING: $NAME did not answer its healthcheck within 30 s — check mimOE Studio's logs"
+exit 1

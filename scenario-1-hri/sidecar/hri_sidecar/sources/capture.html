@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mimOE capture device</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 16px; background: #111; color: #eee; }
+  h1 { font-size: 18px; font-weight: 500; margin: 0 0 12px; }
+  video { width: 100%; max-width: 640px; border-radius: 12px; background: #000; transform: scaleX(-1); }
+  button { font-size: 16px; padding: 12px 20px; border-radius: 10px; border: 0; background: #4b6cf7; color: #fff; margin: 12px 8px 0 0; }
+  button.secondary { background: #333; }
+  #status { margin-top: 12px; font-size: 14px; color: #aaa; }
+  label { font-size: 14px; color: #aaa; }
+</style>
+</head>
+<body>
+<h1>mimOE capture device</h1>
+<video id="v" autoplay playsinline muted></video>
+<div>
+  <button id="start">Start camera + mic</button>
+  <button id="flip" class="secondary">Switch camera</button>
+</div>
+<p><label><input type="checkbox" id="sendVideo" checked> camera</label>
+   <label><input type="checkbox" id="sendAudio" checked> microphone</label></p>
+<div id="status">Not streaming. Detection runs on the paired machine, not on this device.</div>
+<script>
+const FPS = 15, JPEG_Q = 0.7, WIDTH = 640, RATE = 16000;
+let ws, stream, facing = 'user', frameTimer, audioCtx, sentFrames = 0;
+const v = document.getElementById('v');
+const status = (t) => { document.getElementById('status').textContent = t; };
+
+function openSocket() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => status('Streaming to mimOE sidecar…');
+  ws.onclose = () => { status('Disconnected — retrying'); setTimeout(openSocket, 1000); };
+}
+
+function send(kind, bytes) {
+  if (!ws || ws.readyState !== 1 || ws.bufferedAmount > 2e6) return;
+  const out = new Uint8Array(bytes.byteLength + 1);
+  out[0] = kind; out.set(new Uint8Array(bytes), 1);
+  ws.send(out);
+}
+
+async function start() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: document.getElementById('sendVideo').checked ? { facingMode: facing, width: { ideal: WIDTH } } : false,
+      audio: document.getElementById('sendAudio').checked ? { channelCount: 1, echoCancellation: true, noiseSuppression: true } : false,
+    });
+  } catch (e) {
+    status('Camera/mic blocked: ' + e.message + ' (phones need HTTPS)');
+    return;
+  }
+  v.srcObject = stream;
+  if (!ws) openSocket();
+  startVideo();
+  startAudio();
+}
+
+function startVideo() {
+  clearInterval(frameTimer);
+  if (!stream.getVideoTracks().length) return;
+  const c = document.createElement('canvas');
+  frameTimer = setInterval(() => {
+    if (!v.videoWidth) return;
+    c.width = WIDTH; c.height = Math.round(WIDTH * v.videoHeight / v.videoWidth);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    c.toBlob((b) => b && b.arrayBuffer().then((buf) => { send(1, buf); sentFrames++; }), 'image/jpeg', JPEG_Q);
+  }, 1000 / FPS);
+}
+
+function startAudio() {
+  if (!stream.getAudioTracks().length) return;
+  if (audioCtx) audioCtx.close();
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = audioCtx.createMediaStreamSource(stream);
+  const proc = audioCtx.createScriptProcessor(4096, 1, 1);
+  const ratio = audioCtx.sampleRate / RATE;
+  proc.onaudioprocess = (e) => {
+    const input = e.inputBuffer.getChannelData(0);
+    const n = Math.floor(input.length / ratio);
+    const pcm = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+      const s = Math.max(-1, Math.min(1, input[Math.floor(i * ratio)]));
+      pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    send(2, pcm.buffer);
+  };
+  src.connect(proc); proc.connect(audioCtx.destination);
+}
+
+document.getElementById('start').onclick = start;
+document.getElementById('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; start(); };
+</script>
+</body>
+</html>

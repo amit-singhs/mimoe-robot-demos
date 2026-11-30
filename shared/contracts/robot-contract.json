@@ -1,0 +1,17 @@
+{
+  "description": "How our agents talk to a robot arm. Agents only use the logical action names on the left; the MCP tool names on the right belong to the robot mim. When the 3D simulator's tool names are final, change them here only.",
+  "robot_mim_name": "robot-arm",
+  "actions": {
+    "grip":      { "tool": "close_gripper", "args": {} },
+    "lift":      { "tool": "lift",          "args": { "height_mm": 80 } },
+    "set_down":  { "tool": "set_down",      "args": {} },
+    "release":   { "tool": "open_gripper",  "args": {} },
+    "status":    { "tool": "get_status",    "args": {} }
+  },
+  "timings_ms": {
+    "hold": 5000,
+    "set_down": 1500,
+    "complete_display": 3000,
+    "error_display": 5000
+  }
+}

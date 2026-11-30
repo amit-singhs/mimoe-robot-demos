@@ -1,0 +1,5 @@
+# Used by @mimik/edge-ms-packager to produce deploy/hri-intent-v1-<version>.tar
+package:
+  imageName: hri-intent
+  imageIndexFilePath: ./build/index.js
+  outputFolder: ./deploy

@@ -1,0 +1,5 @@
+# Used by @mimik/edge-ms-packager to produce deploy/robot-arm-v1-<version>.tar
+package:
+  imageName: robot-arm
+  imageIndexFilePath: ./build/index.js
+  outputFolder: ./deploy

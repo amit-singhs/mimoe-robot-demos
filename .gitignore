@@ -1,0 +1,28 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Node / mim build output
+node_modules/
+build/
+deploy/
+*.tar
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Downloaded models (MediaPipe, Vosk)
+scenario-1-hri/sidecar/models/
+
+# Local TLS certs for the phone-browser camera source
+*.pem
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/

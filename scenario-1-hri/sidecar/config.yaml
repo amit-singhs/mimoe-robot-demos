@@ -1,0 +1,41 @@
+# Perception sidecar settings. No secrets here — HRI_API_KEY comes from the repo's .env.
+# Every value can be overridden on the command line (see: python -m hri_sidecar --help).
+
+device_id: ai-pc-camera           # free-form name for the capture device, shown in logs
+
+mim:
+  url: http://localhost:8083/api/hri-intent/v1
+  fallback_ms: 1500               # if the agent hasn't decided by then, the rule may act
+  status_poll_ms: 250             # status polls also move the pick sequence forward
+
+video:
+  source: "0"                     # camera index | rtsp://… | http://…/video | file path | browser | none
+  width: 1280
+  height: 720
+  mirror: true                    # selfie view for a front camera
+
+audio:
+  source: mic                     # mic | browser | none
+  device: null                    # input device name or index (see --list-audio); null = default
+
+gesture:
+  num_hands: 2
+  pinch_on: 0.22                  # thumb–index gap / palm size below this = pinch
+  pinch_off: 0.38                 # must open above this before another pinch counts
+  min_frames: 3                   # pinch must hold this many frames
+  cooldown_s: 1.5
+
+speech:
+  model: vosk-model-small-en-us-0.15   # or vosk-model-en-us-0.22 for higher accuracy (1.8 GB)
+  keywords: [grip]                # words a rule alone may act on; everything else goes to the agent
+  min_confidence: 0.55
+  max_words: 12
+
+browser:                          # used when video/audio source is "browser"
+  host: 0.0.0.0
+  port: 8765
+  cert: null                      # phones need HTTPS for camera access: see README
+  key: null
+
+ui:
+  window: true                    # false = headless (e.g. Raspberry Pi), console output only

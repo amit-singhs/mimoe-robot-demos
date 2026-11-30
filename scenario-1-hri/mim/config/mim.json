@@ -1,0 +1,20 @@
+{
+  "_comment": "Deploy description read by scripts/deploy-mim.sh. 'env' is non-secret. 'env_from_dotenv' maps mim env names to keys in the repo's .env; values are injected at deploy time and never printed.",
+  "name": "hri-intent",
+  "image": "hri-intent-v1",
+  "env": {
+    "MCM.BASE_API_PATH": "/hri-intent/v1",
+    "MCM.API_ALIAS": "true",
+    "MCM.MAX_EXECUTION_TIME_SEC": "60",
+    "LLM_ENABLED": "true",
+    "INFERENCE_BASE_URI": "/mimik-ai/openai/v1"
+  },
+  "env_from_dotenv": {
+    "API_KEY": "HRI_API_KEY",
+    "INFERENCE_API_KEY": "INFERENCE_API_KEY",
+    "INFERENCE_MODEL": "INFERENCE_MODEL",
+    "INSIGHT_API_KEY": "INSIGHT_API_KEY",
+    "ROBOT_API_KEY": "ROBOT_API_KEY",
+    "ROBOT_MCP_URL": "ROBOT_MCP_URL"
+  }
+}

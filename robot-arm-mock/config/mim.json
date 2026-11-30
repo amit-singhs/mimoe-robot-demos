@@ -1,0 +1,13 @@
+{
+  "_comment": "Deploy description read by scripts/deploy-mim.sh. Deploy this OR the real 3D simulator's mim as 'robot-arm', not both on the same node.",
+  "name": "robot-arm",
+  "image": "robot-arm-v1",
+  "env": {
+    "MCM.BASE_API_PATH": "/robot-arm/v1",
+    "MCM.API_ALIAS": "true",
+    "MCM.MAX_EXECUTION_TIME_SEC": "30"
+  },
+  "env_from_dotenv": {
+    "API_KEY": "ROBOT_API_KEY"
+  }
+}
