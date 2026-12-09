@@ -11,7 +11,7 @@
 ## How it works
 
 ```
- MacBook M5 (AI PC role)                                   MacBook M4 (robot role)
+ Device A: AI PC role (any laptop/desktop)                Device B: robot role
  ┌──────────────────────────────────────────────┐          ┌────────────────────────┐
  │ camera + mic (any device)                    │          │ mimOE                  │
  │   ↓                                          │          │  robot-arm mim (MCP)   │
@@ -37,35 +37,35 @@
      hold 5 s → set down → release → "Pick complete"; timings from the shared contract.
    - **Fallback**: if the agent hasn't answered within 1.5 s (or no model is available) and the input was a
      pinch or the word "grip", the rule acts instead. The overlay shows who decided.
-3. **robot-arm mim** (M4): the 3D simulator's mim, or `robot-arm-mock` until it's ready.
+3. **robot-arm mim** (robot device): the 3D simulator's mim, or `robot-arm-mock` until it's ready.
 
 The mim also exposes `get_hri_status`, `set_trigger_enabled`, `grip_object` and `release_object` as MCP tools, so
 other mimOE agents on the mesh can use it too.
 
 ## Setup
 
-### Both Macs
-1. mimOE Studio running; install a chat model (recommended: `qwen3-1.7b`).
+### Both devices
+1. mimOE running (Studio or the standalone runtime); install a chat model (recommended: `qwen3-1.7b`).
 2. `cp .env.example .env` in the repo root and fill it in (Studio → Settings for `MCM_API_KEY`/`INSIGHT_API_KEY`,
    Studio → Model View → API for `INFERENCE_API_KEY`; choose your own `HRI_API_KEY` and `ROBOT_API_KEY`;
-   `ROBOT_API_KEY` must match on both Macs).
+   `ROBOT_API_KEY` must match on both devices).
 3. `./scripts/check-mimoe.sh`: confirms mimOE, the model (with a timed reply) and visible mesh peers.
 
-### M4: the robot
+### Device B: the robot
 ```bash
 ./scripts/deploy-mim.sh robot-arm-mock --build      # until the 3D simulator's mim is ready
 ```
 
-### M5: the AI PC
+### Device A: the AI PC
 ```bash
 ./scripts/deploy-mim.sh scenario-1-hri/mim --build
 ./scripts/setup-sidecar.sh
 cd scenario-1-hri/sidecar
 .venv/bin/python -m hri_sidecar            # first run downloads the models (~45 MB)
 ```
-macOS will ask for camera and microphone access for your terminal or Cursor. Allow both.
+Your system may ask for camera and microphone access for your terminal or Cursor. Allow both.
 
-Single-Mac demo: deploy both mims on the same Mac; discovery finds the robot on "this node".
+Single-device demo: deploy both mims on the same device; discovery finds the robot on "this node".
 
 ## Running the proof test
 
@@ -78,7 +78,7 @@ Single-Mac demo: deploy both mims on the same Mac; discovery finds the robot on 
 | Say "what's for lunch" | "No action: …"; nothing reaches the robot |
 | Say "let go" during the hold | early set-down |
 
-Evidence that commands reached the robot: `GET /api/robot-arm/v1/state` on the robot Mac shows the command log.
+Evidence that commands reached the robot: `GET /api/robot-arm/v1/state` on the robot device shows the command log.
 
 ## Any camera, any mic
 
@@ -87,13 +87,13 @@ Evidence that commands reached the robot: `GET /api/robot-arm/v1/state` on the r
 | Built-in / USB camera | `--video 0` (or `1`, `2`, …) |
 | Raspberry Pi / IP camera / phone camera app | `--video rtsp://host:8554/stream` or `--video http://host:8080/video` |
 | Recorded clip (rehearsal) | `--video demo.mp4` |
-| **Any browser** (phone, tablet, laptop) | `--video browser --audio browser`, then open `https://<this-mac-ip>:8765` on the device |
+| **Any browser** (phone, tablet, laptop) | `--video browser --audio browser`, then open `https://<this-device-ip>:8765` on the device |
 | Choose microphone | `--list-audio`, then `--mic-device 3` |
 | No screen (e.g. on a Pi) | `--headless` |
 | Detectors only, no mimOE | `--dry-run` |
 
 Phones only give a web page camera/mic access over HTTPS. For the browser source, create a local certificate once
-(`brew install mkcert && mkcert -install && mkcert -cert-file cert.pem -key-file key.pem <this-mac-ip> localhost`)
+(install [mkcert](https://github.com/FiloSottile/mkcert), then `mkcert -install && mkcert -cert-file cert.pem -key-file key.pem <this-device-ip> localhost`)
 and set `browser.cert` / `browser.key` in `config.yaml`. The `*.pem` files are git-ignored.
 
 ## Connecting the 3D simulator
@@ -132,7 +132,7 @@ cd ../sidecar && .venv/bin/python -m hri_sidecar --check && .venv/bin/python -m 
 
 These were built from mimik's kits and reference mims but haven't run on your mimOE install yet:
 
-1. **Discovery across Macs:** the format of mimOE's link-local node list, and whether a mim on the other Mac
+1. **Discovery across devices:** the format of mimOE's link-local node list, and whether a mim on the other device
    answers at `http://<ip>:8083/api/...`. The parser accepts any URL in the node record. If discovery can't
    see the robot, set `ROBOT_MCP_URL` in `.env` (and say so in the demo).
 2. **Model listing:** if `/mimik-ai/openai/v1/models` doesn't list Studio's models, set `INFERENCE_MODEL`.
