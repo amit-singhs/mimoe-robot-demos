@@ -10,6 +10,7 @@ pick-and-place on the robot arm, one command at a time.
   Linux), Raspberry Pi, NVIDIA Jetson, Android and iOS devices. Other mimOE nodes and agents can find and use it.
 
 Contents: [Architecture](#architecture) · [Quick start](#quick-start-from-scratch) ·
+[Build and deploy the image](#build-and-deploy-the-mimik-image) ·
 [Run it on other devices](#run-it-on-other-devices) · [Using it](#using-it) ·
 [Configuration](#configuration) · [Develop and test without mimOE](#develop-and-test-without-mimoe) ·
 [Troubleshooting](#troubleshooting)
@@ -183,10 +184,175 @@ No Python? Open the mim's page instead: `http://localhost:8083/api/gesture-contr
 
 ---
 
+## Build and deploy the mimik image
+
+**What is the "image"?** It is one file, `gesture-control-v1-1.0.0.tar`, that holds the whole service.
+You build it once and can install it on **any device that runs mimOE**: a Mac, Windows PC, Linux PC,
+Raspberry Pi, NVIDIA Jetson and so on. It does not need to be rebuilt for each device.
+
+Installing the image on a device is called **deploying** it. It has two parts: **upload** the file to that
+device's mimOE, then **start** it.
+
+Pick one way to deploy:
+
+| Way | Use it when |
+|-----|-------------|
+| [A. On this computer](#a-deploy-on-this-computer) | The service should run on the same computer you build on |
+| [B. On another device, from this computer](#b-deploy-on-another-device-from-this-computer) | The other device is on the same network (easiest) |
+| [C. Copy the file and deploy by hand](#c-copy-the-file-to-the-other-device-and-deploy-it-by-hand) | You can't (or don't want to) reach it from this computer, or you're using a USB stick |
+
+### Step 1: Build the image (on your computer)
+
+You need Node.js 18 or newer. Run these **from the `scenario-1-hri/gesture-control` folder**:
+
+```bash
+cd ~/dev/mimoe-robot-demos/scenario-1-hri/gesture-control
+npm install          # only the first time, or after pulling new code
+npm run mim:build
+```
+
+The image is now at `scenario-1-hri/gesture-control/deploy/gesture-control-v1-1.0.0.tar`. Check with:
+
+```bash
+ls deploy/
+```
+
+### A. Deploy on this computer
+
+1. Make sure mimOE is running on this computer.
+2. Make sure the repo's `.env` (in `mimoe-robot-demos/`) has this computer's `MCM_API_KEY`, and
+   `TASK_SKILLS_URL` (or `INSIGHT_API_KEY`). See [Configuration](#configuration).
+3. Still in `scenario-1-hri/gesture-control`, run:
+   ```bash
+   npm run mim:deploy
+   ```
+   It ends with `OK: gesture-control is running at http://localhost:8083/api/gesture-control/v1`.
+4. Check it:
+   ```bash
+   curl http://localhost:8083/api/gesture-control/v1/healthcheck
+   ```
+   You should see `"status":"ok"`.
+
+### B. Deploy on another device, from this computer
+
+The other device needs only mimOE running. It does **not** need Node, Python or this repo.
+
+1. Start mimOE on the other device, and note its **IP address** (e.g. `192.168.1.20`) and its
+   **MCM API key** (each mimOE device has its own).
+2. Add that key to the repo's `.env` on **this** computer, under a name you choose, e.g.:
+   ```
+   MCM_API_KEY_JETSON=<the other device's MCM key>
+   ```
+3. From `scenario-1-hri/gesture-control` on this computer, run:
+   ```bash
+   npm run mim:deploy -- --host 192.168.1.20 --key-var MCM_API_KEY_JETSON
+   ```
+   (Use your device's IP and the key name you picked. The `--` is needed.)
+4. Check it, from any computer on the network:
+   ```bash
+   curl http://192.168.1.20:8083/api/gesture-control/v1/healthcheck
+   ```
+
+The other `.env` values (`TASK_SKILLS_URL`, `HRI_API_KEY`, …) are sent to that device's service too.
+
+### C. Copy the file to the other device and deploy it by hand
+
+Use this when the other device has mimOE but you'll work **on that device** (over SSH, or with a keyboard
+and screen). All commands below run **on the other device**.
+
+1. **Copy the image** to the other device, e.g. from your computer with `scp`:
+   ```bash
+   scp ~/dev/mimoe-robot-demos/scenario-1-hri/gesture-control/deploy/gesture-control-v1-1.0.0.tar <user>@192.168.1.20:~/
+   ```
+   (A USB stick works too.)
+
+2. **Upload it to mimOE.** In the folder where the `.tar` file is, run (put that device's MCM key in place
+   of `<MCM_KEY>`):
+   ```bash
+   curl -X POST http://localhost:8083/mcm/v1/images \
+     -H "Authorization: Bearer <MCM_KEY>" \
+     -F "image=@gesture-control-v1-1.0.0.tar"
+   ```
+
+3. **Create a settings file** called `start.json` in the same folder, with this content. Change the three
+   marked values; leave the rest as is:
+   ```json
+   {
+     "name": "gesture-control",
+     "clientId": "api",
+     "image": "gesture-control-v1",
+     "env": {
+       "MCM.BASE_API_PATH": "/gesture-control/v1",
+       "MCM.API_ALIAS": "true",
+       "MCM.MAX_EXECUTION_TIME_SEC": "120",
+       "TASK_SKILLS_MIM_NAME": "task-skills",
+       "ACCEPT_GESTURES": "pinch",
+       "BUSY_TIMEOUT_MS": "120000",
+       "TASK_SKILLS_URL": "http://192.168.1.5:8083/api/task-skills/v1",
+       "API_KEY": "<your HRI_API_KEY, or delete this line for no key>",
+       "INSIGHT_API_KEY": "<only if TASK_SKILLS_URL is removed, else delete this line>"
+     }
+   }
+   ```
+   - `TASK_SKILLS_URL`: address of the robot/simulator's task-skills service.
+   - `API_KEY`: the key apps must send to use the service (your `HRI_API_KEY`).
+   - `INSIGHT_API_KEY`: lets the service find task-skills by itself, if you don't give its address.
+
+4. **Start it:**
+   ```bash
+   curl -X POST http://localhost:8083/mcm/v1/mims \
+     -H "Authorization: Bearer <MCM_KEY>" \
+     -H "Content-Type: application/json" \
+     --data @start.json
+   ```
+
+5. **Check it:**
+   ```bash
+   curl http://localhost:8083/api/gesture-control/v1/healthcheck
+   ```
+   You should see `"status":"ok"`. You can delete `start.json` afterwards; it may contain your key.
+
+> On Windows, run these in PowerShell with `curl.exe` instead of `curl`, and put each command on one line
+> (remove the `\`).
+
+### Update or remove the service
+
+**Ways A and B:** after changing code or `.env`, run from `scenario-1-hri/gesture-control`:
+
+```bash
+npm run mim:redeploy                                                   # this computer
+npm run mim:redeploy -- --host 192.168.1.20 --key-var MCM_API_KEY_JETSON   # another device
+```
+
+This rebuilds the image, removes the old copy and starts the new one.
+
+**Way C:** on the device, remove the old copy first, then repeat steps 2–5 with the new `.tar` file:
+
+```bash
+curl -X DELETE http://localhost:8083/mcm/v1/mims/api-gesture-control -H "Authorization: Bearer <MCM_KEY>"
+curl -X DELETE http://localhost:8083/mcm/v1/images/gesture-control-v1  -H "Authorization: Bearer <MCM_KEY>"
+```
+
+### If something goes wrong
+
+| Message | What to do |
+|---------|------------|
+| `.env not found` | In `mimoe-robot-demos/`, run `cp .env.example .env` and fill it in |
+| `… is empty in .env` | Add the key the message names to `.env` |
+| `mimOE not reachable at …` | mimOE isn't running on that device, the IP is wrong, or the MCM key isn't that device's |
+| `no deploy/*.tar` | Build first: `npm run mim:build` |
+| `image upload failed (already uploaded?…)` / `mim start failed (already running?…)` | It's already installed: use `npm run mim:redeploy` (ways A, B) or the remove commands above (way C) |
+| `401` / `Unauthorized` from `curl` | Wrong MCM key for that device |
+| Healthcheck gives `404` | The service didn't start: check the start step's reply, then try again |
+| `permission denied: ./scripts/…` | Run `chmod +x scripts/*.sh` in `mimoe-robot-demos/` |
+
+---
+
 ## Run it on other devices
 
 The mim is the same mimik image everywhere; only how you install mimOE and how you capture differ.
-For every device:
+For step-by-step deploy instructions see [Build and deploy the mimik image](#build-and-deploy-the-mimik-image).
+In short, for every device:
 
 1. **Install and start mimOE on the device** (table below).
 2. **Add that device's MCM key to your `.env`** under a name of your choice, e.g. `MCM_API_KEY_PI=…`
