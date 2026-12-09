@@ -6,8 +6,8 @@ pick-and-place on the robot arm, one command at a time.
 - Detected → the screen says **Sent to the robot**. Until the robot finishes, new pinches/"grip"s are
   **ignored**, from every device.
 - The robot reports back → the screen says **Action completed** (or why it wasn't done).
-- Runs as a normal mimik image on **any device that runs mimOE**: laptops and desktops (macOS, Windows,
-  Linux), Raspberry Pi, NVIDIA Jetson, Android and iOS devices. Other mimOE nodes and agents can find and use it.
+- Runs as a normal mimik image on **any device that runs mimOE**: laptops and desktops,
+  Raspberry Pi, NVIDIA Jetson, Android and iOS devices. Other mimOE nodes and agents can find and use it.
 
 Contents: [Architecture](#architecture) · [Quick start](#quick-start-from-scratch) ·
 [Build and deploy the image](#build-and-deploy-the-mimik-image) ·
@@ -112,8 +112,8 @@ git checkout feature/scenario1-task-skills-trigger      # until it is merged to 
 
 **2. Install and start mimOE** on this machine. Either:
 
-- **mimOE Studio** (macOS, Windows): download it from <https://developer.mimik.com> and start it, or
-- the **standalone runtime** (macOS Apple Silicon, Linux x86_64/ARM64, Windows x64):
+- **mimOE Studio**: download it for your system from <https://developer.mimik.com> and start it, or
+- the **standalone runtime** (see [mimOE-SE](https://github.com/mimik-mimOE/mimOE-SE) for the supported systems):
   ```bash
   curl -L https://raw.githubusercontent.com/mimik-mimOE/mimOE-SE/main/install-mimOE-ai.sh | bash
   ```
@@ -187,8 +187,8 @@ No Python? Open the mim's page instead: `http://localhost:8083/api/gesture-contr
 ## Build and deploy the mimik image
 
 **What is the "image"?** It is one file, `gesture-control-v1-1.0.0.tar`, that holds the whole service.
-You build it once and can install it on **any device that runs mimOE**: a Mac, Windows PC, Linux PC,
-Raspberry Pi, NVIDIA Jetson and so on. It does not need to be rebuilt for each device.
+You build it once and can install it on **any device that runs mimOE**: a laptop or desktop, Raspberry Pi,
+NVIDIA Jetson, phone and so on. It does not need to be rebuilt for each device.
 
 Installing the image on a device is called **deploying** it. It has two parts: **upload** the file to that
 device's mimOE, then **start** it.
@@ -371,9 +371,7 @@ In short, for every device:
 
 | Device | Install mimOE | Capture on it |
 |--------|---------------|---------------|
-| **macOS laptop/desktop** (Apple Silicon) | mimOE Studio, or the standalone runtime (`install-mimOE-ai.sh`) | Python app (macOS 14+), or the browser page via `localhost` |
-| **Windows laptop/desktop** (x64) | mimOE Studio, or [mimOE-SE](https://github.com/mimik-mimOE/mimOE-SE) (`install-mimOE-ai.bat`, then `start.bat`) | Python app, set up by hand (below), or the browser page via `localhost`. Run the `npm run mim:*` commands from Git Bash or WSL, or deploy from another machine with `--host` |
-| **Linux PC** (x86_64, CPU with AVX2) | standalone runtime: `install-mimOE-ai.sh`, or the `linux-x86_64` release + `./start.sh` | Python app (`./scripts/setup-sidecar.sh`) or the browser page |
+| **Laptop or desktop** (any OS mimOE supports) | mimOE Studio, or the standalone runtime ([mimOE-SE](https://github.com/mimik-mimOE/mimOE-SE): install script, then start it) | Python app (`./scripts/setup-sidecar.sh`), or the browser page via `localhost` |
 | **Raspberry Pi** (64-bit OS, Pi 4/5) | standalone runtime, `linux-ARM64` release + `./start.sh` | Python app with `--headless` (USB or Pi camera, USB mic). Or let the Pi only host the mim and capture elsewhere |
 | **NVIDIA Jetson** (Orin Nano/AGX, Ubuntu 22.04+) | standalone runtime, `linux-ARM64` release (a CUDA build exists too) + `./start.sh` | Python app with `--headless`, or the browser page in Jetson's desktop browser |
 | **Android phone/tablet** | **mimOE Studio** from Google Play, or embedded in your app via the mimOE Android SDK (API 24+) | Browser page in Chrome at `http://localhost:8083/api/gesture-control/v1/#key=…` (camera + mic work on `localhost`) |
@@ -392,6 +390,8 @@ Notes:
 - **Deploying to a phone or tablet:** `--host` needs that device's mimOE to accept MCM calls from the
   network, on its IP and port, with the MCM key Studio shows. Not yet verified on Android/iOS Studio; if it
   refuses, deploy the `.tar` from `deploy/` with whatever Studio offers on that device.
+- **On Windows:** run the `npm run mim:*` commands from Git Bash or WSL (they use bash), or deploy from
+  another computer with `--host`.
 - **Python app on Windows** (no bash):
   ```powershell
   cd scenario-1-hri\sidecar
@@ -535,7 +535,7 @@ Then, by symptom:
 | `--check` step 3 `NO` with discovery | Set `INSIGHT_API_KEY`, or just set `TASK_SKILLS_URL`, then `npm run mim:redeploy` |
 | **Not done**: "The robot was busy…" | Another client is using the robot; try again when it's done |
 | Stuck on **Sent to the robot** | Wait for `BUSY_TIMEOUT_MS` (2 min), or `POST /control {"action":"reset"}` |
-| Setup: `Symbol not found … built for macOS 15.0` (`libmediapipe.dylib`) | Old setup installed MediaPipe 1.3+. Re-run `./scripts/setup-sidecar.sh` (needs macOS 14+) |
+| Setup: `Symbol not found … newer than running OS` (`libmediapipe`) | Old setup installed MediaPipe 1.3+, which needs a newer OS version. Re-run `./scripts/setup-sidecar.sh` |
 | No pinch detected | Better light, hand 30–80 cm from the camera, palm towards it; try `--video 1` for another camera |
 | "grip" not heard | Pick the right mic (`--list-audio`, then `--mic-device <n>`); allow microphone access in system settings |
 | Page: "Camera blocked" | Open it via `localhost` (mimOE on the same device) or HTTPS |
