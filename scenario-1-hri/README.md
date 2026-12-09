@@ -3,6 +3,9 @@
 > mimOE agents on the AI PC read a pinch from the camera or "Grip" from the microphone.
 > Either one sends the same command to the robot controller, processed on the PC with no cloud round trip.
 >
+> Two ways to run it: **hri-intent** (agent + safety guard, robot via MCP) or **gesture-control**
+> (one pick-and-place on the simulator's task-skills mim, see [gesture-control](gesture-control/README.md)).
+>
 > **Proof test:** try each input. Verify "Sent to robot", a five-second hold, a set-down and "Pick complete".
 
 ## How it works
@@ -108,7 +111,24 @@ rule-based stand-in model that speaks the real OpenAI tool-call protocol). Tests
 cd scenario-1-hri/sidecar && .venv/bin/python -m pytest -q
 ```
 
-## Things to confirm on real mimOE
+## gesture-control: pinch or "grip" → task-skills pick-and-place
+
+`gesture-control/` is a second mim for scenario 1. A pinch or the spoken word **"grip"** sends one
+pick-and-place to the simulator's **task-skills** mim. The screen shows **Sent to the robot**, ignores new
+commands until the robot finishes, then shows **Action completed**. It runs as a mimik image on any device
+with mimOE (laptops, desktops, Raspberry Pi, Jetson, Android, iOS), and finds task-skills on the network itself.
+
+**Full guide: [gesture-control/README.md](gesture-control/README.md)** (architecture and the mimik pieces
+used, quick start, running it on other devices, API, troubleshooting).
+
+Short version (repo root `.env` needs `MCM_API_KEY`, plus `TASK_SKILLS_URL` or `INSIGHT_API_KEY`):
+
+```bash
+cd scenario-1-hri/gesture-control && npm install && npm run mim:deploy
+cd ../sidecar && .venv/bin/python -m hri_sidecar --check && .venv/bin/python -m hri_sidecar
+```
+
+## Things to confirm on real mimOE (hri-intent)
 
 These were built from mimik's kits and reference mims but haven't run on your mimOE install yet:
 

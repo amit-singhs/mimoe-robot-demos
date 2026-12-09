@@ -7,7 +7,10 @@
   "scripts": {
     "build": "webpack --config webpack.config.js",
     "package": "node ./node_modules/@mimik/edge-ms-packager/index.js",
-    "bundle": "npm run build && npm run package"
+    "bundle": "npm run build && npm run package",
+    "mim:build": "npm run bundle",
+    "mim:deploy": "bash ../../scripts/deploy-mim.sh \"$PWD\"",
+    "mim:redeploy": "bash ../../scripts/deploy-mim.sh \"$PWD\" --build --redeploy"
   },
   "license": "UNLICENSED",
   "dependencies": {

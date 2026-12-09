@@ -52,6 +52,42 @@ function request(opt) {
   });
 }
 
+// Like request(), but a 4xx/5xx reply that carries a JSON body resolves instead
+// of rejecting, so callers can read error bodies such as {ok:false, busy:true}.
+// Rejects only when there is no usable reply (unreachable host, timeout, …).
+// Resolves { status, json, data }.
+function requestJson(opt) {
+  return new Promise(function (resolve, reject) {
+    var headers = opt.headers || {};
+    var data = opt.json !== undefined ? JSON.stringify(opt.json) : opt.data;
+    if (opt.json !== undefined && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    function parse(text) {
+      if (text === undefined || text === null || text === '') return null;
+      if (typeof text === 'object') return text;
+      try { return JSON.parse(text); } catch (e) { return null; }
+    }
+    ctx().http.request({
+      url: opt.url,
+      type: opt.method || 'GET',
+      headers: headers,
+      data: data,
+      success: function (result) {
+        resolve({ status: result.status || result.statusCode || 200, json: parse(result.data), data: result.data });
+      },
+      error: function (err) {
+        var body = err && (err.content !== undefined ? err.content : err.data);
+        var json = parse(body);
+        if (json) {
+          resolve({ status: (err && (err.status || err.statusCode)) || 0, json: json, data: body });
+          return;
+        }
+        var msg = (err && (err.message || err.content)) || 'request failed';
+        reject(err instanceof Error ? err : new Error(String(msg)));
+      },
+    });
+  });
+}
+
 // Storage may be sync or async depending on runtime version; normalise to promises.
 function storageGet(key, fallback) {
   return Promise.resolve(ctx().storage.getItem(key)).then(function (raw) {
@@ -89,6 +125,12 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+function sendHtml(res, html) {
+  res.statusCode = 200;
+  res.setHeader('content-type', 'text/html; charset=utf-8');
+  res.end(html);
+}
+
 function parseBody(req) {
   if (!req.body) return {};
   if (typeof req.body === 'object') return req.body;
@@ -107,11 +149,13 @@ module.exports = {
   envNum: envNum,
   localBase: localBase,
   request: request,
+  requestJson: requestJson,
   storageGet: storageGet,
   storageSet: storageSet,
   header: header,
   isAuthorized: isAuthorized,
   sendJson: sendJson,
+  sendHtml: sendHtml,
   parseBody: parseBody,
   queryParam: queryParam,
 };

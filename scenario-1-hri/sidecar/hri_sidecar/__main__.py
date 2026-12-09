@@ -6,7 +6,8 @@
     python -m hri_sidecar --video rtsp://pi.local:8554/cam  # a Raspberry Pi / IP camera
     python -m hri_sidecar --headless            # no window (e.g. on a Pi)
 
-The sidecar only perceives. Every decision is made by the hri-intent mim on mimOE.
+The capture app only perceives. Every decision is made by the scenario 1 mim on mimOE
+(gesture-control by default, set in config.yaml).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import time
 
 from . import models
 from .client import DryRunClient, IntentEvent, MimClient
-from .config import load_api_key, load_config
+from .config import load_api_key, load_config, resolve_mim_url
 from .sources.audio import list_input_devices, make_audio_source
 from .sources.browser_bridge import shared_bridge
 from .sources.video import make_video_source
@@ -33,11 +34,12 @@ def parse_args(argv=None):
     p.add_argument("--video", help="camera index, stream URL, file, 'browser' or 'none'")
     p.add_argument("--audio", help="'mic', 'browser' or 'none'")
     p.add_argument("--mic-device", help="input device index or name (see --list-audio)")
-    p.add_argument("--mim-url", help="hri-intent base URL")
+    p.add_argument("--mim-url", help="mim base URL (gesture-control or hri-intent)")
     p.add_argument("--device-id", help="name for this capture device")
     p.add_argument("--dry-run", action="store_true", help="detect and display only; don't contact mimOE")
     p.add_argument("--headless", action="store_true", help="no window; print events to the console")
     p.add_argument("--list-audio", action="store_true", help="list microphones and exit")
+    p.add_argument("--check", action="store_true", help="test the link to the mim and to task-skills, then exit")
     return p.parse_args(argv)
 
 
@@ -48,6 +50,11 @@ def main(argv=None) -> int:
         return 0
 
     cfg = load_config(args.config)
+    mim_url = args.mim_url or resolve_mim_url(cfg.get("mim", {}).get("url", "http://localhost:8083/api/gesture-control/v1"))
+    if args.check:
+        from .check import run_check
+
+        return run_check(mim_url, load_api_key())
     vcfg, acfg = cfg.get("video", {}), cfg.get("audio", {})
     if args.mic_device is not None:
         acfg["device"] = args.mic_device
@@ -65,7 +72,7 @@ def main(argv=None) -> int:
         client = DryRunClient()
     else:
         mcfg = cfg.get("mim", {})
-        client = MimClient(args.mim_url or mcfg.get("url"), load_api_key(),
+        client = MimClient(mim_url, load_api_key(),
                            int(mcfg.get("fallback_ms", 1500)), int(mcfg.get("status_poll_ms", 250)))
     client.start()
 
@@ -80,7 +87,8 @@ def main(argv=None) -> int:
             with ui.lock:
                 ui.voice_at, ui.voice_text, ui.voice_keyword = time.time(), hit.text, hit.keyword_match
             print(f"[voice] {'KEYWORD' if hit.keyword_match else 'phrase '} \"{hit.text}\" ({hit.confidence:.2f})")
-            client.send(IntentEvent("voice", "utterance", hit.confidence, hit.keyword_match, device_id, text=hit.text))
+            if not client.send(IntentEvent("voice", "utterance", hit.confidence, hit.keyword_match, device_id, text=hit.text)):
+                print("[voice] ignored: the robot is still running the previous command")
 
         def on_partial(text):
             with ui.lock:
@@ -108,12 +116,12 @@ def main(argv=None) -> int:
     last_phase = None
     try:
         while not stop["now"]:
-            if headless or not video:
-                phase = client.status.get("phase")
-                if phase != last_phase:
-                    print(f"[mimOE] {client.status.get('label', phase)}"
-                          + (f"  (decided by {client.status['decided_by']})" if client.status.get("decided_by") else ""))
-                    last_phase = phase
+            # print status changes in every mode (window, headless, voice-only)
+            phase = client.status.get("phase")
+            if phase != last_phase:
+                print(f"[mimOE] {client.status.get('label', phase)}"
+                      + (f"  (decided by {client.status['decided_by']})" if client.status.get("decided_by") else ""))
+                last_phase = phase
 
             if not video:
                 time.sleep(0.1)
@@ -132,7 +140,8 @@ def main(argv=None) -> int:
                 with ui.lock:
                     ui.gesture_at, ui.gesture_text = time.time(), f"PINCH ({hand_id} hand, {conf:.2f})"
                 print(f"[gesture] PINCH {hand_id} ({conf:.2f})")
-                client.send(IntentEvent("gesture", "pinch", conf, True, device_id))
+                if not client.send(IntentEvent("gesture", "pinch", conf, True, device_id)):
+                    print("[gesture] ignored: the robot is still running the previous command")
 
             if not headless:
                 draw_hands(img, observations)

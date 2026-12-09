@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mimOE · pinch or say "grip"</title>
+<style>
+  :root { --bg:#14171c; --panel:#1c2129; --line:#4a5361; --text:#e8eaed; --muted:#8a93a0; --yellow:#f5c400; --cyan:#3ec6e0; --green:#4ade80; --red:#ff4d4d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, system-ui, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:14px 18px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--line); }
+  header b { font-family: ui-monospace, Menlo, Consolas, monospace; color:var(--yellow); letter-spacing:.08em; font-size:13px; }
+  main { display:grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap:16px; padding:16px; }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } }
+  .stage { position:relative; background:#000; border:1px solid var(--line); aspect-ratio: 4/3; }
+  video, canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
+  .panel { background:var(--panel); border:1px solid var(--line); padding:16px; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:12px; letter-spacing:.08em; color:var(--cyan); }
+  #state { font-size:20px; font-weight:600; margin:8px 0 4px; }
+  #state.sent { color:var(--cyan); } #state.complete { color:var(--green); } #state.error { color:var(--red); }
+  #note { color:var(--muted); min-height:1.4em; }
+  #flash { color:var(--yellow); min-height:1.4em; font-weight:600; }
+  ol { margin:6px 0 0; padding-left:22px; color:var(--text); } li { margin:2px 0; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  button { background:var(--yellow); color:#14171c; border:0; padding:10px 14px; font-weight:700; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  input { background:var(--bg); color:var(--text); border:1px solid var(--line); padding:8px; width:100%; }
+  .det { display:flex; justify-content:space-between; border-top:1px solid var(--line); padding:8px 0; }
+  .det span:last-child { color:var(--muted); }
+  .det.on span:last-child { color:var(--green); font-weight:700; }
+</style>
+</head>
+<body>
+<header><b>mimOE · GESTURE CONTROL</b><span id="robot" class="mono">robot: —</span></header>
+<main>
+  <section>
+    <div class="stage"><video id="video" playsinline muted></video><canvas id="canvas"></canvas></div>
+    <div class="row">
+      <button id="startCam">Start camera</button>
+      <button id="startMic" class="ghost">Start listening for "grip"</button>
+      <button id="manual" class="ghost">Send one command</button>
+    </div>
+    <div id="caps" class="mono"></div>
+  </section>
+  <section class="panel">
+    <div class="mono">ROBOT COMMAND</div>
+    <div id="state">Ready</div>
+    <div id="note">Pinch your thumb and index finger, or say "grip".</div>
+    <div id="flash"></div>
+    <div class="det" id="detPinch"><span>Pinch</span><span>watching</span></div>
+    <div class="det" id="detVoice"><span>Voice</span><span>off</span></div>
+    <div id="whyBox" style="display:none">
+      <div class="mono" style="margin-top:14px">WHY IT WASN'T DONE</div>
+      <div id="summary" style="margin-top:6px;color:var(--red)"></div>
+    </div>
+    <div id="keyBox" style="margin-top:16px;display:none">
+      <div class="mono">ACCESS KEY</div>
+      <input id="key" type="password" placeholder="HRI_API_KEY from .env">
+    </div>
+  </section>
+</main>
+<script type="module">
+// ── configuration ─────────────────────────────────────────────────────────
+const BASE = location.pathname.replace(/\/(index\.html|ui)?\/?$/, '');
+const MP_VERSION = '0.10.14';
+const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
+const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const PINCH = { on: 0.22, off: 0.38, frames: 3, cooldownMs: 1500 };
+const DEVICE = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || 'browser';
+const $ = (id) => document.getElementById(id);
+
+// ── access key (only if the mim was deployed with one) ────────────────────
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+const hashKey = new URLSearchParams(location.hash.slice(1)).get('key');
+if (hashKey) store('gc-key', hashKey);
+$('key').value = store('gc-key') || '';
+$('key').addEventListener('change', () => store('gc-key', $('key').value));
+const headers = () => { const k = $('key').value.trim(); return Object.assign({ 'Content-Type': 'application/json' }, k ? { 'x-api-key': k } : {}); };
+
+// ── command flow: one command at a time ───────────────────────────────────
+let inFlight = false;
+let lastStatus = null;
+let flashTimer = null;
+function flash(text) { $('flash').textContent = text; clearTimeout(flashTimer); flashTimer = setTimeout(() => ($('flash').textContent = ''), 2500); }
+
+function render(st) {
+  if (!st || st.unchanged) return;
+  lastStatus = st;
+  const el = $('state');
+  el.className = st.phase;
+  el.textContent = st.phase === 'sent' ? 'Sent to the robot' : st.phase === 'complete' ? 'Action completed' : st.phase === 'error' ? 'Not done' : 'Ready';
+  $('note').textContent = st.phase === 'sent'
+    ? 'Waiting for the robot to finish (' + Math.round((st.now - st.since) / 1000) + ' s). New commands are ignored until then.'
+    : st.phase === 'idle' ? 'Pinch your thumb and index finger, or say "grip".' : 'Ready for the next command.';
+  // success: just "Action completed" (above); failure: the one-line reason
+  $('summary').textContent = st.phase === 'error' ? (st.label || '') : '';
+  $('whyBox').style.display = st.phase === 'error' ? '' : 'none';
+  if (st.robot) $('robot').textContent = 'robot: task-skills · ' + st.robot.where;
+  $('manual').disabled = st.phase === 'sent';
+}
+
+async function send(event) {
+  if (inFlight || (lastStatus && lastStatus.phase === 'sent')) { flash('Ignored: the robot is still running the previous command.'); return; }
+  inFlight = true;
+  render(Object.assign({}, lastStatus || {}, { phase: 'sent', since: Date.now(), now: Date.now(), result: lastStatus && lastStatus.result }));
+  try {
+    const r = await fetch(BASE + '/events', { method: 'POST', headers: headers(), body: JSON.stringify(event) });
+    const body = await r.json().catch(() => ({}));
+    if (r.status === 401) { $('keyBox').style.display = 'block'; flash('This mim needs an access key.'); }
+    else if (body.busy) flash('Ignored: ' + body.reason);
+    else if (body.accepted === false) flash(body.reason || 'Not a command.');
+    if (body.status) render(body.status);
+  } catch (e) {
+    flash('Could not reach this mim: ' + e.message);
+  } finally {
+    inFlight = false;
+  }
+}
+
+const baseEvent = () => ({ id: 'web-' + Date.now() + '-' + Math.floor(Math.random() * 1e4), source_device: 'browser · ' + DEVICE, ts: Date.now() });
+$('manual').onclick = () => send(Object.assign(baseEvent(), { modality: 'manual', label: 'button', confidence: 1, keyword_match: true }));
+
+async function poll() {
+  if (!inFlight) {
+    try {
+      const r = await fetch(BASE + '/status' + (lastStatus ? '?since=' + lastStatus.version : ''), { headers: headers() });
+      if (r.status === 401) $('keyBox').style.display = 'block';
+      else render(await r.json());
+    } catch (e) { /* keep last state */ }
+  }
+  setTimeout(poll, lastStatus && lastStatus.phase === 'sent' ? 400 : 1000);
+}
+poll();
+
+// ── pinch: MediaPipe Hand Landmarker in the browser ───────────────────────
+const hands = {};
+function pinchRatio(lm) {
+  const d = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y);
+  const palm = d(0, 9);
+  return palm > 1e-6 ? d(4, 8) / palm : Infinity;
+}
+function trackPinch(id, ratio, now) {
+  const h = hands[id] || (hands[id] = { pinched: false, below: 0, last: -Infinity });
+  if (h.pinched) { if (ratio > PINCH.off) { h.pinched = false; h.below = 0; } return null; }
+  h.below = ratio < PINCH.on ? h.below + 1 : 0;
+  if (h.below >= PINCH.frames) {
+    h.pinched = true;
+    if (now - h.last >= PINCH.cooldownMs) { h.last = now; return Math.min(1, 0.6 + 0.4 * (1 - ratio / PINCH.on)); }
+  }
+  return null;
+}
+
+$('startCam').onclick = async () => {
+  $('startCam').disabled = true;
+  const video = $('video');
+  try {
+    if (!navigator.mediaDevices) throw new Error('camera access needs this page on localhost or HTTPS');
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 } }, audio: false });
+    await video.play();
+  } catch (e) {
+    $('startCam').disabled = false;
+    $('caps').textContent = 'Camera unavailable: ' + e.message + '. Browsers only allow the camera on localhost or HTTPS: open this page from this device\'s own mimOE (http://localhost:8083/…).';
+    return;
+  }
+  let landmarker;
+  try {
+    $('caps').textContent = 'Loading the hand model (first time needs internet; the browser caches it)…';
+    const { FilesetResolver, HandLandmarker } = await import(MP_URL + '/vision_bundle.mjs');
+    const fileset = await FilesetResolver.forVisionTasks(MP_URL + '/wasm');
+    landmarker = await HandLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: HAND_MODEL }, runningMode: 'VIDEO', numHands: 2 });
+  } catch (e) {
+    $('startCam').disabled = false;
+    $('caps').textContent = 'Could not load the MediaPipe hand model: ' + e.message + '. It downloads from cdn.jsdelivr.net and storage.googleapis.com the first time.';
+    return;
+  }
+  try {
+    $('caps').textContent = 'Camera on. Pinch detection runs on this device.';
+    const canvas = $('canvas'), ctx = canvas.getContext('2d');
+    let lastT = -1;
+    const loop = () => {
+      if (video.readyState >= 2 && video.currentTime !== lastT) {
+        lastT = video.currentTime;
+        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        const now = performance.now();
+        const res = landmarker.detectForVideo(video, now);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        let anyPinched = false;
+        (res.landmarks || []).forEach((lm, i) => {
+          const id = (res.handedness && res.handedness[i] && res.handedness[i][0].categoryName) || 'hand' + i;
+          const ratio = pinchRatio(lm);
+          const conf = trackPinch(id, ratio, now);
+          const on = hands[id] && hands[id].pinched;
+          anyPinched = anyPinched || on;
+          ctx.strokeStyle = on ? '#4ade80' : '#f5c400'; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(lm[4].x * canvas.width, lm[4].y * canvas.height); ctx.lineTo(lm[8].x * canvas.width, lm[8].y * canvas.height); ctx.stroke();
+          [4, 8].forEach((k) => { ctx.beginPath(); ctx.arc(lm[k].x * canvas.width, lm[k].y * canvas.height, 8, 0, 7); ctx.fillStyle = ctx.strokeStyle; ctx.fill(); });
+          if (conf !== null) {
+            setDet('detPinch', 'PINCH detected (' + conf.toFixed(2) + ')', true);
+            send(Object.assign(baseEvent(), { modality: 'gesture', label: 'pinch', confidence: conf, keyword_match: true }));
+          }
+        });
+        if (!anyPinched) setDet('detPinch', 'watching', false, true);
+      }
+      requestAnimationFrame(loop);
+    };
+    loop();
+  } catch (e) {
+    $('startCam').disabled = false;
+    $('caps').textContent = 'Hand tracking stopped: ' + e.message;
+  }
+};
+
+let detTimers = {};
+function setDet(id, text, on, soft) {
+  if (soft && detTimers[id]) return;
+  const el = $(id); el.lastElementChild.textContent = text; el.className = 'det' + (on ? ' on' : '');
+  if (on) { clearTimeout(detTimers[id]); detTimers[id] = setTimeout(() => { detTimers[id] = null; setDet(id, id === 'detPinch' ? 'watching' : 'listening', false); }, 1500); }
+}
+
+// ── "grip": the browser's speech recognition ──────────────────────────────
+$('startMic').onclick = () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $('caps').textContent = 'This browser has no speech recognition. Use the desktop capture app for voice.'; return; }
+  const rec = new SR();
+  rec.continuous = true; rec.interimResults = true; rec.lang = 'en-US';
+  let firedFor = -1;
+  rec.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const text = e.results[i][0].transcript.trim();
+      if (/\bgrip\b/i.test(text) && firedFor !== i) {
+        firedFor = i;
+        setDet('detVoice', 'heard "' + text + '"', true);
+        send(Object.assign(baseEvent(), { modality: 'voice', label: 'utterance', text, confidence: e.results[i][0].confidence || 0.8, keyword_match: true }));
+      }
+    }
+  };
+  rec.onend = () => { firedFor = -1; try { rec.start(); } catch (x) { /* already running */ } };
+  rec.start();
+  $('startMic').disabled = true;
+  setDet('detVoice', 'listening', false);
+};
+</script>
+</body>
+</html>

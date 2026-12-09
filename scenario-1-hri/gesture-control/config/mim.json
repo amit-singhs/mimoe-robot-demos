@@ -1,0 +1,19 @@
+{
+  "_comment": "Deploy description read by scripts/deploy-mim.sh. 'env' is non-secret. 'env_from_dotenv' maps mim env names to keys in the repo's .env; values are injected at deploy time and never printed. Leave TASK_SKILLS_URL empty in .env to find task-skills through mimOE discovery.",
+  "name": "gesture-control",
+  "image": "gesture-control-v1",
+  "env": {
+    "MCM.BASE_API_PATH": "/gesture-control/v1",
+    "MCM.API_ALIAS": "true",
+    "MCM.MAX_EXECUTION_TIME_SEC": "120",
+    "TASK_SKILLS_MIM_NAME": "task-skills",
+    "ACCEPT_GESTURES": "pinch",
+    "BUSY_TIMEOUT_MS": "120000"
+  },
+  "env_from_dotenv": {
+    "API_KEY": "HRI_API_KEY",
+    "TASK_SKILLS_URL": "TASK_SKILLS_URL",
+    "TARGET_OBJECT": "TARGET_OBJECT",
+    "INSIGHT_API_KEY": "INSIGHT_API_KEY"
+  }
+}
