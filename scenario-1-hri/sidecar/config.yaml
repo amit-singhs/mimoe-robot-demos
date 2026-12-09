@@ -4,9 +4,13 @@
 device_id: ai-pc-camera           # free-form name for the capture device, shown in logs
 
 mim:
-  url: http://localhost:8083/api/hri-intent/v1
-  fallback_ms: 1500               # if the agent hasn't decided by then, the rule may act
-  status_poll_ms: 250             # status polls also move the pick sequence forward
+  # Which scenario 1 mim receives the detections:
+  #   gesture-control (default): one pick-and-place per pinch / "grip", run by the task-skills mim
+  #   hri-intent: the on-device LLM agent version -> also set fallback_ms: 1500
+  # Use this device's mimOE (localhost), or any other mimOE node: http://<node-ip>:8083/api/...
+  url: http://localhost:8083/api/gesture-control/v1
+  fallback_ms: 0                  # hri-intent only: rule fallback if the agent is slow; 0 = off
+  status_poll_ms: 250             # how often the overlay refreshes the robot status
 
 video:
   source: "0"                     # camera index | rtsp://… | http://…/video | file path | browser | none

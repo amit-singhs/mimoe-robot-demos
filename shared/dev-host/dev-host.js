@@ -12,6 +12,10 @@
 //     --node a:18083:scenario-1-hri/mim \
 //     --node b:18084:robot-arm-mock
 // Each node gets its own port, storage and mims; node a discovers node b.
+// Extra options:
+//   --peer http://host:port   list an outside mimOE-style service (e.g. a real
+//                             task-skills) as a mesh peer, to test discovery
+//   TASK_SKILLS_URL=…         passed to the mims as their TASK_SKILLS_URL
 // Optional: MOCK_LLM_DELAY_MS=3000 to test the fallback watchdog,
 //           MOCK_NO_MODEL=1 to simulate mimOE serving no chat model.
 
@@ -22,7 +26,9 @@ const vm = require('vm');
 
 const args = process.argv.slice(2);
 const nodes = [];
+const peers = [];
 for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--peer') { peers.push(args[++i]); continue; }
   if (args[i] === '--node') {
     const [name, port, ...dirs] = args[++i].split(':');
     nodes.push({ name, port: Number(port), dirs });
@@ -40,6 +46,8 @@ const DEV_ENV = {
   INSIGHT_API_KEY: 'dev-insight',
   LLM_ENABLED: process.env.LLM_ENABLED || 'true',
 };
+if (process.env.TASK_SKILLS_URL) DEV_ENV.TASK_SKILLS_URL = process.env.TASK_SKILLS_URL;
+if (process.env.DEV_NO_AUTH) DEV_ENV.API_KEY = '';
 
 function loadMim(dir, node) {
   const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'config', 'mim.json'), 'utf8'));
@@ -118,11 +126,12 @@ for (const node of nodes) {
     req.on('end', () => {
       const url = req.url;
       if (url.startsWith('/mimik-mesh/insight/v1/nodes')) {
-        const peers = nodes.filter((n) => n !== node).map((n) => ({
+        const list = nodes.filter((n) => n !== node).map((n) => ({
           id: `node-${n.name}`, addresses: [{ type: 'local', url: { href: `http://127.0.0.1:${n.port}` } }],
         }));
+        peers.forEach((p, i) => list.push({ id: `peer-${i}`, addresses: [{ type: 'local', url: { href: p } }] }));
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ data: peers }));
+        res.end(JSON.stringify({ data: list }));
         return;
       }
       if (url.startsWith('/mimik-ai/openai/v1/models')) {

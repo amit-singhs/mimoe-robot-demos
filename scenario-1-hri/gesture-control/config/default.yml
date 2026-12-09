@@ -1,0 +1,5 @@
+# Used by @mimik/edge-ms-packager to produce deploy/gesture-control-v1-<version>.tar (the mimik image)
+package:
+  imageName: gesture-control
+  imageIndexFilePath: ./build/index.js
+  outputFolder: ./deploy

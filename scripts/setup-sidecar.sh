@@ -17,7 +17,23 @@ echo "Using $("$PY" --version) at $(command -v "$PY")"
   || { echo; echo "Install failed. If a package has no prebuilt wheel for this Mac/Python, try another Python:"; \
        echo "  PYTHON=python3.12 ./scripts/setup-sidecar.sh"; exit 1; }
 
-.venv/bin/python -c "import mediapipe, cv2, vosk; print(f'OK: mediapipe {mediapipe.__version__}, opencv {cv2.__version__}, vosk')"
+# Import AND load MediaPipe's native library: pip can't tell when a wheel's library needs a newer OS
+# than its label says, and the failure would otherwise only show up when the app starts.
+.venv/bin/python - <<'PY' || exit 1
+import platform, sys
+import mediapipe, cv2, vosk
+try:
+    from mediapipe.tasks.python.core import mediapipe_c_bindings as cb
+    cb.load_raw_library()
+except ImportError:
+    pass  # older MediaPipe without the C bindings module: nothing extra to load
+except OSError as e:
+    print(f"\nERROR: MediaPipe {mediapipe.__version__} installed but its native library won't load on this machine:\n  {e}")
+    if platform.system() == "Darwin":
+        print(f"This Mac runs macOS {platform.mac_ver()[0]}; MediaPipe needs macOS 14 or newer.")
+    sys.exit(1)
+print(f"OK: mediapipe {mediapipe.__version__}, opencv {cv2.__version__}, vosk")
+PY
 # macOS/Windows wheels bundle PortAudio; Linux (e.g. Raspberry Pi) needs the system library for the mic.
 .venv/bin/python -c "import sounddevice" 2>/dev/null && echo "OK: microphone support (sounddevice)" \
   || echo "NOTE: microphone support needs PortAudio here:  sudo apt install libportaudio2   (or use --audio browser / none)"

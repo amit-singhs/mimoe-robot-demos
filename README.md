@@ -5,7 +5,7 @@ on-device agents, MCP tools, and discovery between devices on a local network, w
 
 | # | Scenario | Status |
 |---|----------|--------|
-| 1 | **Pinch or speak to grip**: a camera pinch or a spoken command makes the robot grip, hold, set down | ✅ built — [`scenario-1-hri/`](scenario-1-hri/README.md) |
+| 1 | **Pinch or speak to grip**: a camera pinch or a spoken command makes the robot grip, hold, set down | ✅ built — [`scenario-1-hri/`](scenario-1-hri/README.md) (hri-intent, and [gesture-control](scenario-1-hri/gesture-control/README.md) for the simulator's task-skills) |
 | 2 | **Preventive maintenance**: a read-only diagnostic agent spots Joint 2 working harder | planned |
 | 3 | **Local task handoff**: Robot 2 discovers Robot 1 and copies its *task* (not its motion) | planned |
 
@@ -31,10 +31,12 @@ shared/
 robot-arm-mock/         stand-in robot mim with the same MCP tools as the 3D simulator
 scenario-1-hri/
   mim/                  hri-intent mim (agent-kit agent + safety guard + MCP tools)
-  sidecar/              Python perception: MediaPipe pinch + Vosk speech, any camera/mic
+  gesture-control/      gesture-control mim: pinch/"grip" → task-skills pick-and-place, one at a time, own web page
+  sidecar/              Python capture app: MediaPipe pinch + Vosk speech, any camera/mic
 scripts/
   check-mimoe.sh        preflight: mimOE up? model served and answering? mesh peers?
-  deploy-mim.sh         build + upload + start a mim on the local mimOE
+  deploy-mim.sh         build + upload + start a mim on this mimOE node, or another one with --host
+                        (or, inside any mim folder: npm run mim:build | mim:deploy | mim:redeploy)
   setup-sidecar.sh      Python venv + dependencies for the sidecar
   dev-host.sh           run scenario 1 without mimOE (development only)
 ```
@@ -52,7 +54,7 @@ values straight to mimOE; nothing echoes or logs them. `.env` is git-ignored.
 
 ## First-time installation on a new machine
 
-Tested on Apple Silicon Macs (M4/M5) with macOS 13 or newer and Python 3.12–3.14. Linux and Raspberry Pi notes
+Tested on Apple Silicon Macs (M4/M5) with macOS 14 or newer and Python 3.12–3.14. Linux and Raspberry Pi notes
 are at the end of the troubleshooting table.
 
 ### 1. Install the tools
@@ -111,6 +113,7 @@ cd scenario-1-hri/sidecar
 |---------|-------|-----|
 | `AssertionError: Python 3.10–3.12 needed … found 3.14` | An older `setup-sidecar.sh` only accepted 3.10–3.12 | Pull the latest code; any Python 3.10+ is supported now |
 | `No matching distribution found for vosk>=0.3.45` | Vosk 0.3.45 was never released for macOS; 0.3.44 is the newest Mac build | Pull the latest code (requirements pin `vosk>=0.3.44,<0.4`) and re-run `setup-sidecar.sh` |
+| `Symbol not found … built for macOS 15.0 which is newer than running OS` (from `libmediapipe.dylib`) | An older setup installed MediaPipe 1.3+, whose Mac library needs macOS 15 | requirements now pin `mediapipe<1.3` (needs macOS 14+). Re-run `./scripts/setup-sidecar.sh` |
 | Setup tries to build OpenCV from source, or takes a very long time | OpenCV 5.1+ only has Mac builds for macOS 15+ | Already capped at `<5.1` in requirements. If a package still has no build for your Mac/Python, try another Python: `PYTHON=python3.12 ./scripts/setup-sidecar.sh` |
 | `cv2` import errors or two OpenCV versions installed | `opencv-python` installed next to `opencv-contrib-python` (MediaPipe needs contrib) | Re-run `setup-sidecar.sh`; it rebuilds the virtualenv cleanly. Don't `pip install opencv-python` into it |
 | `CERTIFICATE_VERIFY_FAILED … unable to get local issuer certificate` while downloading models | python.org's macOS Python ships without root certificates | Fixed in the code (downloads use `certifi`). Pull the latest code; optionally run `Install Certificates.command` (step 1) |

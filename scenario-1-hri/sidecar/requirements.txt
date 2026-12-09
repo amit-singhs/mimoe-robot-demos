@@ -1,7 +1,8 @@
-# Python 3.10+ on macOS 13+ (Apple Silicon), Linux or Windows.
+# Python 3.10+ on macOS 14+ (Apple Silicon), Linux (x86_64/arm64, e.g. Jetson, Raspberry Pi 64-bit) or Windows.
 # Ranges were checked against prebuilt wheels for macOS arm64 on Python 3.11–3.14,
 # so setup never has to compile anything (scripts/setup-sidecar.sh enforces that).
-mediapipe>=1.2,<2               # one wheel for every Python version
+mediapipe>=1.2,<1.3             # one wheel for every Python version. 1.3.0's Mac library needs macOS 15
+                                # (PyPI wrongly labels it macOS 11); 1.2.x needs macOS 14. Raise only after checking.
 opencv-contrib-python>=4.9,<5.1 # MediaPipe needs the contrib build; 5.1+ Mac wheels need macOS 15
 numpy>=1.26
 vosk>=0.3.44,<0.4               # 0.3.44 is the newest release with macOS wheels

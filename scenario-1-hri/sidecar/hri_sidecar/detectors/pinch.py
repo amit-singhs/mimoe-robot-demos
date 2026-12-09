@@ -88,6 +88,23 @@ class HandObservation:
     pinched: bool
 
 
+def _native_lib_help(err: OSError, mp) -> str:
+    """Turns MediaPipe's native-library load failure into an actionable message."""
+    import platform
+    ver = getattr(mp, "__version__", "?")
+    msg = [f"MediaPipe {ver} could not load its native library on this machine:", f"  {err}", ""]
+    if "newer than running OS" in str(err) or "Symbol not found" in str(err):
+        mac = platform.mac_ver()[0] or "this OS"
+        msg += [
+            f"This MediaPipe build needs a newer macOS than {mac}. Re-run setup so requirements.txt",
+            "installs a compatible version (MediaPipe needs macOS 14 or newer on a Mac):",
+            "  ./scripts/setup-sidecar.sh",
+        ]
+    else:
+        msg += ["Re-run ./scripts/setup-sidecar.sh; see the README troubleshooting table."]
+    return "\n".join(msg)
+
+
 class PinchDetector:
     """MediaPipe wrapper. Call `process(frame_bgr, ts)` once per frame."""
 
@@ -105,7 +122,10 @@ class PinchDetector:
             min_hand_presence_confidence=0.5,
             min_tracking_confidence=0.5,
         )
-        self._landmarker = vision.HandLandmarker.create_from_options(options)
+        try:
+            self._landmarker = vision.HandLandmarker.create_from_options(options)
+        except OSError as e:
+            raise SystemExit(_native_lib_help(e, mp)) from None
         self.tracker = PinchTracker(
             pinch_on=float(cfg.get("pinch_on", 0.22)),
             pinch_off=float(cfg.get("pinch_off", 0.38)),
