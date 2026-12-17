@@ -8,6 +8,8 @@
 #   ./scripts/deploy-mim.sh robot-arm-mock --build --redeploy   replace a running copy
 #   ./scripts/deploy-mim.sh scenario-1-hri/gesture-control --host 192.168.1.20 --key-var MCM_API_KEY_PI
 #        deploy to another device's mimOE, using that device's MCM key (stored in .env as MCM_API_KEY_PI)
+#   ./scripts/deploy-mim.sh scenario-2-maintenance/joint-health --host-var PHONE_HOST --key-var MCM_API_KEY_PHONE
+#        same, but the device's address is read from .env too (PHONE_HOST=192.168.1.8)
 #
 # Reads <mim>/config/mim.json for the mim's name and env, and the repo's .env
 # for secrets. Secret values are passed straight to mimOE and NEVER printed —
@@ -16,22 +18,26 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-MIM_DIR="${1:?usage: deploy-mim.sh <mim-dir> [--build] [--redeploy] [--host <ip-or-name>[:port]] [--key-var <ENV_NAME>]}"
+MIM_DIR="${1:?usage: deploy-mim.sh <mim-dir> [--build] [--redeploy] [--host <ip-or-name>[:port] | --host-var <ENV_NAME>] [--key-var <ENV_NAME>]}"
 shift
 if [ -d "$REPO/$MIM_DIR" ]; then MIM_DIR="$(cd "$REPO/$MIM_DIR" && pwd)"; else MIM_DIR="$(cd "$MIM_DIR" && pwd)"; fi
 
-DO_BUILD=false; DO_REDEPLOY=false; HOST_ARG=""; KEY_VAR="MCM_API_KEY"
+DO_BUILD=false; DO_REDEPLOY=false; HOST_ARG=""; HOST_VAR=""; KEY_VAR="MCM_API_KEY"
 while [ $# -gt 0 ]; do
   case "$1" in
     --build) DO_BUILD=true ;;
     --redeploy) DO_REDEPLOY=true ;;
     --host) HOST_ARG="${2:?--host needs an IP or name}"; shift ;;
     --key-var) KEY_VAR="${2:?--key-var needs an .env key name}"; shift ;;
+    --host-var) HOST_VAR="${2:?--host-var needs an .env key name}"; shift ;;
     *) echo "unknown option: $1"; exit 1 ;;
   esac
   shift
 done
 case "$KEY_VAR" in *[!A-Za-z0-9_]*|"") echo "ERROR: --key-var must be an .env key name like MCM_API_KEY_PI"; exit 1 ;; esac
+if [ -n "$HOST_VAR" ]; then
+  case "$HOST_VAR" in *[!A-Za-z0-9_]*) echo "ERROR: --host-var must be an .env key name like PHONE_HOST"; exit 1 ;; esac
+fi
 
 if [ ! -f "$REPO/.env" ]; then
   echo "ERROR: $REPO/.env not found. Copy .env.example to .env and fill it in."
@@ -39,6 +45,10 @@ if [ ! -f "$REPO/.env" ]; then
 fi
 set -a; source "$REPO/.env"; set +a
 
+if [ -n "$HOST_VAR" ]; then
+  HOST_ARG="${!HOST_VAR:-}"
+  if [ -z "$HOST_ARG" ]; then echo "ERROR: $HOST_VAR is empty in .env (set it to the device's IP, e.g. 192.168.1.8)"; exit 1; fi
+fi
 PORT="${MIMOE_PORT:-8083}"
 HOST="${HOST_ARG:-${MIMOE_HOST:-localhost}}"
 case "$HOST" in *:*) MIMOE="http://$HOST" ;; *) MIMOE="http://$HOST:$PORT" ;; esac

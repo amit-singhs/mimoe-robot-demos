@@ -6,7 +6,7 @@ on-device agents, MCP tools, and discovery between devices on a local network, w
 | # | Scenario | Status |
 |---|----------|--------|
 | 1 | **Pinch or speak to grip**: a camera pinch or a spoken command makes the robot grip, hold, set down | ✅ built — [`scenario-1-hri/`](scenario-1-hri/README.md) (hri-intent, and [gesture-control](scenario-1-hri/gesture-control/README.md) for the simulator's task-skills) |
-| 2 | **Preventive maintenance**: a read-only diagnostic agent spots Joint 2 working harder | planned |
+| 2 | **Preventive maintenance**: a read-only diagnostic agent spots Joint 2 working harder; alerts on a phone | ✅ built — [`scenario-2-maintenance/`](scenario-2-maintenance/README.md) (joint-health mim next to the robot, page on the phone; the simulator's telemetry and wear panel) |
 | 3 | **Local task handoff**: Robot 2 discovers Robot 1 and copies its *task* (not its motion) | planned |
 
 ## Design principle
@@ -33,6 +33,9 @@ scenario-1-hri/
   mim/                  hri-intent mim (agent-kit agent + safety guard + MCP tools)
   gesture-control/      gesture-control mim: pinch/"grip" → task-skills pick-and-place, one at a time, own web page
   sidecar/              Python capture app: MediaPipe pinch + Vosk speech, any camera/mic
+scenario-2-maintenance/
+  joint-health/         joint-health mim: read-only telemetry → learns normal → wear alerts, LLM explanations
+                        + chat (agent-kit), own health page to open on a phone (npm run page:url)
 scripts/
   check-mimoe.sh        preflight: mimOE up? model served and answering? mesh peers?
   deploy-mim.sh         build + upload + start a mim on this mimOE node, or another one with --host

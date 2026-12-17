@@ -16,6 +16,7 @@
 //   --peer http://host:port   list an outside mimOE-style service (e.g. a real
 //                             task-skills) as a mesh peer, to test discovery
 //   TASK_SKILLS_URL=…         passed to the mims as their TASK_SKILLS_URL
+//   ROBOT_OBSERVE_URL=…, INFERENCE_URL=…, LEARN_SAMPLES=…   passed to joint-health (scenario 2)
 // Optional: MOCK_LLM_DELAY_MS=3000 to test the fallback watchdog,
 //           MOCK_NO_MODEL=1 to simulate mimOE serving no chat model.
 
@@ -47,6 +48,10 @@ const DEV_ENV = {
   LLM_ENABLED: process.env.LLM_ENABLED || 'true',
 };
 if (process.env.TASK_SKILLS_URL) DEV_ENV.TASK_SKILLS_URL = process.env.TASK_SKILLS_URL;
+// scenario 2 (joint-health): pin the robot's read-only door / the model's node
+if (process.env.ROBOT_OBSERVE_URL) DEV_ENV.ROBOT_OBSERVE_URL = process.env.ROBOT_OBSERVE_URL;
+if (process.env.INFERENCE_URL) DEV_ENV.INFERENCE_URL = process.env.INFERENCE_URL;
+if (process.env.LEARN_SAMPLES) DEV_ENV.LEARN_SAMPLES = process.env.LEARN_SAMPLES;
 if (process.env.DEV_NO_AUTH) DEV_ENV.API_KEY = '';
 
 function loadMim(dir, node) {
@@ -100,8 +105,48 @@ function mimikHttpRequest(opt) {
 
 // Stand-in "model": keyword rules, but it answers through the real OpenAI
 // streaming tool-call protocol so agent-kit is exercised for real.
+// Scenario 2 (joint-health): plain answers, and its read-only health tools.
+function mockMaintenanceLlm(body, res) {
+  const msgs = body.messages || [];
+  const toolMsg = [...msgs].reverse().find((m) => m.role === 'tool');
+  const send = (text) => {
+    if (body.stream === false) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }] }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: null }] })}\n\n`);
+    res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
+    res.end('data: [DONE]\n\n');
+  };
+  if (!body.tools || !body.tools.length) {
+    const user = [...msgs].reverse().find((m) => m.role === 'user');
+    let facts = {};
+    try { facts = JSON.parse(user.content); } catch (e) { /* not JSON */ }
+    send(`[stand-in model] ${facts.joint || 'A joint'} needs attention: it draws more current than normal, which suggests extra friction. Schedule an inspection.`);
+    return;
+  }
+  if (!toolMsg) {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const chunk = (delta, finish) => res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish || null }] })}\n\n`);
+    chunk({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_h', type: 'function', function: { name: 'get_robot_health', arguments: '' } }] });
+    chunk({ tool_calls: [{ index: 0, function: { arguments: '{}' } }] });
+    chunk({}, 'tool_calls');
+    res.end('data: [DONE]\n\n');
+    return;
+  }
+  let overall = 'unknown';
+  try { overall = (JSON.parse(JSON.parse(toolMsg.content).content[0].text)).overall; } catch (e) {
+    try { overall = JSON.parse(toolMsg.content).overall || overall; } catch (x) { /* keep */ }
+  }
+  send(`[stand-in model] Overall health is "${overall}", based on get_robot_health.`);
+}
+
 function mockLlm(reqBody, res) {
   const body = JSON.parse(reqBody || '{}');
+  const toolNames = (body.tools || []).map((t) => t.function && t.function.name);
+  if (!body.tools || !body.tools.length || toolNames.includes('get_robot_health')) { mockMaintenanceLlm(body, res); return; }
   const user = [...(body.messages || [])].reverse().find((m) => m.role === 'user');
   const text = String(user ? user.content : '').toLowerCase();
   let tool = 'no_action'; let reason = 'not a robot command';
