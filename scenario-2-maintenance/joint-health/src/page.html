@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1419">
+<title>Robot health</title>
+<style>
+  :root {
+    --bg: #0f1419; --card: #182028; --card2: #1f2a34; --line: #2a3641;
+    --ink: #e8eef3; --ink2: #a7b4bf; --ink3: #74828e;
+    --ok: #2fb36d; --watch: #e0a419; --alert: #e5484d; --learn: #4c8dff; --off: #7b8794;
+    --radius: 14px;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    color: var(--ink); background: var(--bg); font-size: 15px; line-height: 1.45;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: max(14px, env(safe-area-inset-top)) 14px 28px; max-width: 640px; margin-inline: auto; }
+  h1 { font-size: 19px; margin: 0; font-weight: 650; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .sub { color: var(--ink3); font-size: 12.5px; }
+  .chip { font-size: 12px; padding: 4px 9px; border-radius: 999px; background: var(--card2); color: var(--ink2); white-space: nowrap; }
+  .chip.on::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: 1px; }
+  .chip.off::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--alert); margin-right: 6px; vertical-align: 1px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .hero { border-width: 2px; }
+  .hero[data-level="ok"] { border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
+  .hero[data-level="watch"] { border-color: var(--watch); }
+  .hero[data-level="alert"] { border-color: var(--alert); background: color-mix(in srgb, var(--alert) 12%, var(--card)); }
+  .hero[data-level="learning"] { border-color: color-mix(in srgb, var(--learn) 60%, transparent); }
+  .hero[data-level="offline"] { border-color: var(--off); }
+  .hero-title { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 650; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: 0 0 auto; background: var(--off); }
+  .dot.ok { background: var(--ok); } .dot.watch { background: var(--watch); } .dot.alert { background: var(--alert); }
+  .dot.learning { background: var(--learn); } .dot.offline { background: var(--off); }
+  .hero[data-level="alert"] .hero-title .dot { animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--alert) 30%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .hero[data-level="alert"] .hero-title .dot { animation: none; } }
+  .msg { margin: 8px 0 0; color: var(--ink); }
+  .why { margin-top: 10px; padding: 10px 12px; background: var(--card2); border-radius: 10px; }
+  .why b { display: block; font-size: 12px; color: var(--ink2); font-weight: 600; margin-bottom: 4px; }
+  .by { color: var(--ink3); font-size: 12px; margin-top: 6px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--card2); overflow: hidden; margin-top: 10px; }
+  .bar i { display: block; height: 100%; background: var(--learn); width: 0; transition: width .4s; }
+  .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  button { font: inherit; color: var(--ink); background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 13px; cursor: pointer; }
+  button.primary { background: var(--learn); border-color: var(--learn); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .5; }
+  .joints { display: grid; gap: 6px; }
+  .joint { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; background: var(--card2); border: 1px solid transparent; cursor: pointer; text-align: left; width: 100%; }
+  .joint.sel { border-color: var(--learn); }
+  .joint .name { font-weight: 600; }
+  .joint .nums { color: var(--ink2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .joint .extra { font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+  .joint .extra small { display: block; font-weight: 400; color: var(--ink3); font-size: 11.5px; }
+  .lvl-watch .extra { color: var(--watch); } .lvl-alert .extra { color: var(--alert); }
+  h2 { font-size: 13px; color: var(--ink2); font-weight: 600; margin: 0 0 10px; display: flex; justify-content: space-between; }
+  canvas { width: 100%; height: 170px; display: block; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink2); margin-top: 6px; }
+  .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: 3px; }
+  .ask { display: flex; gap: 8px; }
+  .ask input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; }
+  .answer { margin-top: 10px; white-space: pre-wrap; }
+  .events { list-style: none; margin: 0; padding: 0; font-size: 13px; color: var(--ink2); }
+  .events li { padding: 4px 0; border-top: 1px solid var(--line); }
+  .events li:first-child { border-top: 0; }
+  .events time { color: var(--ink3); margin-right: 8px; font-variant-numeric: tabular-nums; }
+  .keybox { display: none; }
+  .keybox.show { display: block; }
+  .hint { color: var(--ink3); font-size: 12.5px; margin-top: 8px; }
+  .nums-list div { padding: 5px 0; border-top: 1px solid var(--line); font-size: 13.5px; word-break: break-word; }
+  .nums-list div:first-child { border-top: 0; }
+  .nums-list b { display: inline-block; min-width: 88px; color: var(--ink2); font-weight: 600; }
+  .good { color: var(--ok); } .bad { color: var(--alert); }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <h1>Robot health</h1>
+      <div class="sub" id="robot-sub">Looking for the robot…</div>
+    </div>
+    <span class="chip" id="conn">connecting</span>
+  </div>
+
+  <div class="card keybox" id="keybox">
+    <h2>Access key</h2>
+    <div class="ask">
+      <input id="key" type="password" placeholder="JOINT_HEALTH_API_KEY" autocomplete="off">
+      <button class="primary" id="key-save">Save</button>
+    </div>
+    <div class="hint">This mim was deployed with a key. Enter it once; it stays on this device.</div>
+  </div>
+
+  <section class="card hero" id="hero" data-level="learning" aria-live="polite">
+    <div class="hero-title"><span class="dot learning" id="hero-dot"></span><span id="hero-title">Connecting…</span></div>
+    <p class="msg" id="hero-msg">Reading the robot's joints through its read-only door.</p>
+    <div class="bar" id="learn-bar" hidden><i id="learn-fill"></i></div>
+    <div class="why" id="why" hidden><b>What this means</b><span id="why-text"></span><div class="by" id="why-by"></div></div>
+    <div class="row" id="hero-actions" hidden>
+      <button id="ack">Got it</button>
+      <button id="relearn-joint">Repaired: relearn this joint</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span>Joints</span><span>extra current</span></h2>
+    <div class="joints" id="joints"></div>
+  </section>
+
+  <section class="card">
+    <h2><span id="chart-title">J2 Shoulder</span><span id="chart-now"></span></h2>
+    <canvas id="chart" width="600" height="170" aria-label="Actual and expected motor current over time"></canvas>
+    <div class="legend"><span><i style="background:#ff8a4c"></i>Actual</span><span><i style="background:#7aa7ff"></i>Expected (healthy)</span></div>
+  </section>
+
+  <section class="card">
+    <h2><span>Ask the maintenance assistant</span></h2>
+    <form class="ask" id="ask-form">
+      <input id="question" placeholder="Why is J2 flagged? Is it safe to keep running?" autocomplete="off">
+      <button class="primary" type="submit" id="ask-btn">Ask</button>
+    </form>
+    <div class="answer" id="answer"></div>
+    <div class="by" id="answer-by"></div>
+  </section>
+
+  <section class="card">
+    <h2><span>Alerts on this phone</span></h2>
+    <div class="row" style="margin-top:0">
+      <button id="enable-alerts">Turn on sound &amp; notifications</button>
+      <button id="relearn-all">Relearn normal (all joints)</button>
+    </div>
+    <div class="hint">Keep this page open with the screen on. It checks the robot every 2 seconds. Read-only: nothing here can move the arm.</div>
+    <div class="hint" id="secure-hint" hidden>Opened from another device over plain HTTP, so the browser won't show system notifications here. Vibration and sound still work.</div>
+  </section>
+
+  <section class="card" id="conn-card">
+    <h2><span>Connection check</span><span id="conn-when"></span></h2>
+    <div id="conn-lines" class="nums-list">Not run yet.</div>
+    <div class="row"><button id="conn-run">Check connection</button></div>
+    <div class="hint">Shows where joint-health runs, the robot address it uses, whether the robot answers, and where the language model is.</div>
+  </section>
+
+  <section class="card">
+    <h2><span>Recent events</span></h2>
+    <ul class="events" id="events"><li>None yet.</li></ul>
+  </section>
+
+<script>
+(function () {
+  var BASE = location.pathname.replace(/\/(ui)?\/?$/, '');
+  var KEY_STORE = 'joint-health-key';
+  var POLL_MS = 2000;
+  var $ = function (id) { return document.getElementById(id); };
+
+  // key: #key=... in the URL (kept in this browser), or typed once
+  var key = '';
+  try { key = localStorage.getItem(KEY_STORE) || ''; } catch (e) {}
+  var m = /[#&]key=([^&]+)/.exec(location.hash);
+  if (m) { key = decodeURIComponent(m[1]); try { localStorage.setItem(KEY_STORE, key); } catch (e) {} history.replaceState(null, '', location.pathname); }
+
+  function api(path, opts) {
+    opts = opts || {};
+    var headers = { 'Content-Type': 'application/json' };
+    if (key) headers['x-api-key'] = key;
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, opts.timeout || 12000) : null;
+    return fetch(BASE + path, { method: opts.method || 'GET', headers: headers, body: opts.body ? JSON.stringify(opts.body) : undefined, cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) {
+        clearTimeout(timer);
+        if (r.status === 401) { $('keybox').classList.add('show'); throw new Error('key needed'); }
+        return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; });
+      }, function (err) {
+        clearTimeout(timer);
+        throw new Error(err && err.name === 'AbortError' ? 'mim timeout' : 'mim unreachable');
+      });
+  }
+
+  $('key-save').onclick = function () {
+    key = $('key').value.trim();
+    try { localStorage.setItem(KEY_STORE, key); } catch (e) {}
+    $('keybox').classList.remove('show');
+    poll();
+  };
+
+  /* ------------------------------------------------- alerts on the phone */
+  var audio = null;
+  var notifyOk = false;
+  function beep() {
+    if (!audio) return;
+    try {
+      [0, 0.25].forEach(function (t) {
+        var o = audio.createOscillator(), g = audio.createGain();
+        o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
+        g.gain.setValueAtTime(0.0001, audio.currentTime + t);
+        g.gain.exponentialRampToValueAtTime(0.25, audio.currentTime + t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + t + 0.18);
+        o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.2);
+      });
+    } catch (e) {}
+  }
+  // Notifications and the service worker need a secure page (https or localhost).
+  // Opened as http://<laptop-ip>:8083/... from a phone, they're unavailable; vibration and sound still work.
+  var SECURE = window.isSecureContext !== false;
+  var ON_THIS_DEVICE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  var HOST_HINT = ON_THIS_DEVICE
+    ? 'Is mimOE still running on this device? Android pauses apps in the background: set mimOE Studio\'s battery use to Unrestricted.'
+    : 'Is the computer at ' + location.hostname + ' awake with mimOE running, and is this phone on the same Wi-Fi?';
+  if (!SECURE) {
+    $('enable-alerts').textContent = 'Turn on sound & vibration';
+    $('secure-hint').hidden = false;
+  }
+  $('enable-alerts').onclick = function () {
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); beep(); } catch (e) {}
+    if (navigator.vibrate) navigator.vibrate(120);
+    if (!SECURE) {
+      $('enable-alerts').textContent = 'Sound & vibration on';
+    } else if ('Notification' in window) {
+      Notification.requestPermission().then(function (p) {
+        notifyOk = p === 'granted';
+        $('enable-alerts').textContent = notifyOk ? 'Sound & notifications on' : 'Sound on (notifications blocked)';
+      });
+    } else {
+      $('enable-alerts').textContent = 'Sound on';
+    }
+  };
+  var lastAlertId = null;
+  var titleTimer = null;
+  function announce(alert) {
+    if (!alert || alert.cleared_at || alert.id === lastAlertId) return;
+    lastAlertId = alert.id;
+    if (navigator.vibrate) navigator.vibrate(alert.level === 'alert' ? [250, 120, 250, 120, 250] : [200]);
+    beep();
+    if (notifyOk) {
+      try { new Notification((alert.level === 'alert' ? 'Robot alert: ' : 'Robot watch: ') + alert.label, { body: alert.message, tag: 'joint-health' }); } catch (e) {}
+    }
+    clearInterval(titleTimer);
+    var on = false;
+    titleTimer = setInterval(function () { on = !on; document.title = on ? '⚠ ' + alert.label : 'Robot health'; }, 800);
+    setTimeout(function () { clearInterval(titleTimer); document.title = 'Robot health'; }, 15000);
+  }
+
+  /* ------------------------------------------------------ render */
+  var selected = 'shoulder';
+  var series = {};          // joint -> [[t, actual, expected]]
+  var explainedAsked = {};  // alert id -> true
+  var lastView = null;
+
+  var TITLES = {
+    ok: 'All joints normal',
+    learning: 'Learning what normal looks like',
+    offline: 'Robot not reachable',
+  };
+
+  function fmtTime(ms) { var d = new Date(ms); return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+
+  function render(v) {
+    lastView = v;
+    var r = v.robot;
+    $('robot-sub').textContent = r ? (r.name || 'Robot') + ' · ' + (r.mode || '') + (r.holding ? ' · holding ' + r.holding : '') + ' · ' + r.where : 'Looking for the robot…';
+    var online = v.overall !== 'offline' && !!v.read_at;
+    $('conn').className = 'chip ' + (online ? 'on' : 'off');
+    $('conn').textContent = online ? 'live' : 'offline';
+
+    var hero = $('hero');
+    var a = v.alert && !v.alert.cleared_at ? v.alert : null;
+    var level = v.overall;
+    hero.dataset.level = level;
+    $('hero-dot').className = 'dot ' + level;
+    if (a && (level === 'watch' || level === 'alert')) {
+      $('hero-title').textContent = (level === 'alert' ? 'Alert: ' : 'Watch: ') + a.label;
+      $('hero-msg').textContent = a.message;
+    } else {
+      $('hero-title').textContent = TITLES[level] || level;
+      $('hero-msg').textContent = level === 'offline' ? (v.error || 'No answer from the robot.') +
+          (v.next_try_in_ms > 0 ? ' Trying again in ' + Math.ceil(v.next_try_in_ms / 1000) + ' s.' : '')
+        : level === 'learning' ? 'Recording ' + v.learning.needed + ' readings per joint first. Run the arm normally meanwhile.'
+        : 'Every joint draws about what a healthy joint needs for what it is doing.';
+    }
+    $('learn-bar').hidden = level !== 'learning';
+    $('learn-fill').style.width = Math.round(100 * v.learning.samples / Math.max(1, v.learning.needed)) + '%';
+    $('hero-actions').hidden = !a;
+    $('ack').disabled = !a || a.acknowledged;
+    $('ack').textContent = a && a.acknowledged ? 'Acknowledged' : 'Got it';
+    $('why').hidden = !(a && a.explanation);
+    if (a && a.explanation) { $('why-text').textContent = a.explanation; $('why-by').textContent = 'by ' + a.explained_by; }
+
+    if (a) {
+      announce(a);
+      if (!a.explanation && !explainedAsked[a.id]) {
+        explainedAsked[a.id] = true;
+        api('/explain', { method: 'POST' }).then(function () { poll(true); }).catch(function () {});
+      }
+    }
+
+    var html = v.joints.map(function (j) {
+      var lvl = j.level;
+      var extra = j.extra_a === null ? '–' : (j.extra_a >= 0 ? '+' : '') + j.extra_a.toFixed(2) + ' A';
+      var nums = j.actual_a === null ? 'no reading yet' : j.actual_a.toFixed(2) + ' A of ' + j.expected_a.toFixed(2) + ' A · ' + Math.round(j.temperature_c) + ' °C';
+      var note = lvl === 'learning' ? 'learning' : (j.trend_a_per_min > 0.02 ? 'rising ' + j.trend_a_per_min.toFixed(2) + '/min' : lvl);
+      return '<button class="joint lvl-' + lvl + (j.name === selected ? ' sel' : '') + '" data-j="' + j.name + '">' +
+        '<span class="dot ' + lvl + '"></span>' +
+        '<span><span class="name">' + j.label + '</span><br><span class="nums">' + nums + '</span></span>' +
+        '<span class="extra">' + extra + '<small>' + note + '</small></span></button>';
+    }).join('');
+    $('joints').innerHTML = html;
+    Array.prototype.forEach.call(document.querySelectorAll('.joint'), function (b) {
+      b.onclick = function () { selected = b.dataset.j; loadHistory(); render(lastView); };
+    });
+
+    v.joints.forEach(function (j) {
+      if (j.actual_a === null || !v.read_at) return;
+      var s = series[j.name] || (series[j.name] = []);
+      if (!s.length || s[s.length - 1][0] !== v.read_at) s.push([v.read_at, j.actual_a, j.expected_a]);
+      if (s.length > 180) s.splice(0, s.length - 180);
+    });
+    drawChart();
+
+    $('events').innerHTML = v.events.length
+      ? v.events.map(function (e) { return '<li><time>' + fmtTime(e.at) + '</time>' + e.text.replace(/</g, '&lt;') + '</li>'; }).join('')
+      : '<li>None yet.</li>';
+  }
+
+  function drawChart() {
+    var c = $('chart');
+    var dpr = window.devicePixelRatio || 1;
+    var w = c.clientWidth, h = c.clientHeight;
+    if (c.width !== w * dpr) { c.width = w * dpr; c.height = h * dpr; }
+    var g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    var j = lastView && lastView.joints.filter(function (x) { return x.name === selected; })[0];
+    $('chart-title').textContent = j ? j.label : '';
+    $('chart-now').textContent = j && j.actual_a !== null ? j.actual_a.toFixed(2) + ' A' : '';
+    var s = series[selected] || [];
+    if (s.length < 2) { g.fillStyle = '#74828e'; g.font = '13px sans-serif'; g.fillText('Collecting readings…', 10, h / 2); return; }
+    var t0 = s[0][0], t1 = s[s.length - 1][0];
+    var lo = Infinity, hi = -Infinity;
+    s.forEach(function (p) { lo = Math.min(lo, p[1], p[2]); hi = Math.max(hi, p[1], p[2]); });
+    var pad = Math.max(0.1, (hi - lo) * 0.15); lo -= pad; hi += pad;
+    var X = function (t) { return 36 + (w - 44) * (t - t0) / Math.max(1, t1 - t0); };
+    var Y = function (v) { return 8 + (h - 26) * (1 - (v - lo) / (hi - lo)); };
+    g.strokeStyle = '#2a3641'; g.fillStyle = '#74828e'; g.font = '11px sans-serif'; g.lineWidth = 1;
+    for (var k = 0; k <= 3; k++) {
+      var val = lo + (hi - lo) * k / 3, y = Y(val);
+      g.beginPath(); g.moveTo(36, y); g.lineTo(w - 8, y); g.stroke();
+      g.fillText(val.toFixed(1), 2, y + 4);
+    }
+    g.fillText(Math.round((t1 - t0) / 1000) + ' s', w - 40, h - 4);
+    [[2, '#7aa7ff'], [1, '#ff8a4c']].forEach(function (spec) {
+      g.strokeStyle = spec[1]; g.lineWidth = 2; g.beginPath();
+      s.forEach(function (p, i) { var x = X(p[0]), y = Y(p[spec[0]]); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+      g.stroke();
+    });
+  }
+
+  function loadHistory() {
+    api('/history?joint=' + selected + '&limit=180').then(function (h) {
+      series[selected] = h.points.map(function (p) { return [p[0], p[1], p[2]]; });
+      drawChart();
+    }).catch(function () {});
+  }
+
+  /* ------------------------------------------------------ actions */
+  $('ack').onclick = function () { api('/control', { method: 'POST', body: { action: 'acknowledge' } }).then(render).catch(function () {}); };
+  $('relearn-joint').onclick = function () {
+    var a = lastView && lastView.alert;
+    if (!a || !confirm('Only after the joint was checked or repaired: forget its old normal and learn again?')) return;
+    api('/control', { method: 'POST', body: { action: 'relearn', joint: a.joint } }).then(render).catch(function () {});
+  };
+  $('relearn-all').onclick = function () {
+    if (!confirm('Forget what normal looks like for every joint and learn again?')) return;
+    api('/control', { method: 'POST', body: { action: 'relearn' } }).then(render).catch(function () {});
+  };
+  $('ask-form').onsubmit = function (e) {
+    e.preventDefault();
+    var q = $('question').value.trim();
+    if (!q) { $('answer').textContent = 'Type a question first.'; return; }
+    $('ask-btn').disabled = true;
+    $('answer').textContent = 'Thinking…'; $('answer-by').textContent = '';
+    api('/chat', { method: 'POST', body: { question: q } }).then(function (r) {
+      $('answer').textContent = r.answer;
+      $('answer-by').textContent = 'by ' + r.by + (r.tools && r.tools.length ? ' · looked at ' + r.tools.join(', ') : '') + ' · ' + (r.ms / 1000).toFixed(1) + ' s';
+    }).catch(function (err) { $('answer').textContent = 'Could not answer: ' + err.message; })
+      .then(function () { $('ask-btn').disabled = false; });
+  };
+  function line(label, ok, text) {
+    return '<div><b>' + label + '</b><span class="' + (ok === true ? 'good' : ok === false ? 'bad' : '') + '">' + String(text).replace(/</g, '&lt;') + '</span></div>';
+  }
+  function runConnCheck() {
+    $('conn-run').disabled = true;
+    $('conn-lines').innerHTML = line('Checking', null, 'asking the robot and looking for a model… (up to ~30 s)');
+    api('/diagnostics', { timeout: 45000 }).then(function (d) {
+      var r = d.robot || {}, m = d.llm || {};
+      $('conn-lines').innerHTML =
+        line('joint-health', true, d.version + ' running at ' + location.host) +
+        line('Robot at', r.found ? null : false, r.url || ('not found' + (r.error ? ': ' + r.error : ''))) +
+        line('Found by', null, r.where || (d.robot_observe_url_set ? 'ROBOT_OBSERVE_URL' : 'mesh discovery' + (d.insight_key_set ? '' : ' (no insight key set)'))) +
+        line('Answers', r.reachable === true, r.reachable ? 'yes' + (r.name ? ' — ' + r.name : '') : (r.error || 'no')) +
+        line('Model', m.found ? true : null, m.found ? m.model + ' (' + m.where + ')' : 'none reachable — alerts still work, explanations use the coded text');
+      $('conn-when').textContent = fmtTime(Date.now());
+    }).catch(function (err) {
+      $('conn-lines').innerHTML = line('joint-health', false, 'did not answer at ' + location.host + ' (' + err.message + '). ' + HOST_HINT);
+    }).then(function () { $('conn-run').disabled = false; });
+  }
+  $('conn-run').onclick = runConnCheck;
+  window.addEventListener('resize', drawChart);
+
+  /* ------------------------------------------------------ polling */
+  var timer = null;
+  var misses = 0;
+  var autoChecked = false;
+  function poll() {
+    clearTimeout(timer);
+    api('/check').then(function (v) {
+      misses = 0;
+      render(v);
+      if (v.overall === 'offline' && !autoChecked) { autoChecked = true; runConnCheck(); }
+    }).catch(function (err) {
+      misses += 1;
+      $('conn').className = 'chip off';
+      $('conn').textContent = err.message === 'key needed' ? 'key needed' : 'phone mim not answering';
+      if (err.message !== 'key needed') {
+        $('hero').dataset.level = 'offline'; $('hero-dot').className = 'dot offline';
+        $('hero-title').textContent = ON_THIS_DEVICE ? 'This device\'s mimOE is not answering' : 'Can\'t reach joint-health at ' + location.host;
+        $('hero-msg').textContent = HOST_HINT + ' Retrying…';
+      }
+    }).then(function () {
+      // normal pace while things work; slow down while the phone's mimOE doesn't answer
+      timer = setTimeout(poll, misses ? Math.min(15000, POLL_MS * Math.pow(2, misses)) : POLL_MS);
+    });
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+  if (SECURE && 'serviceWorker' in navigator) {
+    // keeps this page opening even when the phone's mimOE is slow or paused for a moment
+    navigator.serviceWorker.register(BASE + '/sw.js').catch(function () {});
+  }
+  loadHistory();
+  poll();
+})();
+</script>
+</body>
+</html>
